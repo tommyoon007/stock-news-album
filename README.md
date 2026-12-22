@@ -12,7 +12,7 @@
 | 경로 | 역할 |
 | --- | --- |
 | `public/index.html` | Cloudflare Pages 정적 프론트 (콤팩트 종목 그리드 · 상세 뉴스 · 추가/삭제 UI) |
-| `public/manifest.webmanifest`, `public/icons/` | PWA 매니페스트 · 안드로이드 둥근 마스킹 안전권 안에 그린 아이콘 |
+| `public/manifest.json`, `public/favicon.ico`, `public/icons/` | PWA 매니페스트(192·512 `any maskable`) · favicon · apple-touch-icon · 안드로이드 둥근 마스킹 안전권(66~70%) 안에 심볼을 그린 아이콘(실측 최대 반경 63.3%) |
 | `worker/index.js` | Cloudflare Worker API · Cron 수집 (KV 바인딩 `ALBUM`) |
 | `worker/wrangler.toml` | Worker 설정 참고본 (실제 배포는 스크립트 사용) |
 | `data/base_holdings.json` | 보유 29종목 + `BTC` 기본 메타(한글명·카테고리·검색어) |
