@@ -452,7 +452,7 @@ function sentOf(n) {
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
-function apiUrl(path) { return API_BASE + path; }
+function apiUrl(path) { return API_BASE === "." ? path.replace(/^\//, "") : API_BASE + path; }
 
 function isFav(t) { return localStorage.getItem("alb_fav_" + t) === "1"; }
 function toggleFav(t, e) {
