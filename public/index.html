@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>🗂️ 종목 뉴스_앨범</title>
+<meta name="theme-color" content="#1d5bd6" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#0e1117" media="(prefers-color-scheme: dark)" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --surface: #ffffff;
+    --surface-soft: #eef2f7;
+    --text: #141820;
+    --text-muted: #5b6472;
+    --border: rgba(20, 24, 32, 0.1);
+    --accent: #1d5bd6;
+    --accent-soft: rgba(29, 91, 214, 0.1);
+    --star: #d97706;
+    --shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+    --sent-bull: #0f7b3f;
+    --sent-bull-bg: rgba(15, 123, 63, 0.1);
+    --sent-bull-bd: rgba(15, 123, 63, 0.26);
+    --sent-bear: #b3261e;
+    --sent-bear-bg: rgba(179, 38, 30, 0.09);
+    --sent-bear-bd: rgba(179, 38, 30, 0.26);
+    --danger: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1117;
+      --surface: #161b22;
+      --surface-soft: #1f2630;
+      --text: #e6edf3;
+      --text-muted: #8b949e;
+      --border: rgba(230, 237, 243, 0.12);
+      --accent: #58a6ff;
+      --accent-soft: rgba(88, 166, 255, 0.14);
+      --star: #f0a843;
+      --shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+      --sent-bull: #4ade80;
+      --sent-bull-bg: rgba(74, 222, 128, 0.13);
+      --sent-bull-bd: rgba(74, 222, 128, 0.3);
+      --sent-bear: #f87171;
+      --sent-bear-bg: rgba(248, 113, 113, 0.13);
+      --sent-bear-bd: rgba(248, 113, 113, 0.3);
+      --danger: #f87171;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 12px 10px calc(28px + env(safe-area-inset-bottom));
+  }
+
+  header { display: flex; flex-direction: column; gap: 7px; margin-bottom: 9px; }
+  .title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  h1 { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; }
+  .head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .stats {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 3px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .add-toggle {
+    border: 1px solid var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .add-toggle:active { opacity: 0.75; }
+
+  .add-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 9px 10px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .add-panel[hidden] { display: none; }
+  .add-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .add-row input, .add-row select {
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.88rem;
+    font-family: inherit;
+    outline: none;
+    min-width: 0;
+  }
+  .add-row input:focus, .add-row select:focus { border-color: var(--accent); }
+  #addTicker { flex: 1 1 150px; text-transform: uppercase; font-family: 'JetBrains Mono', monospace; }
+  #addName { flex: 1 1 130px; }
+  #addCat { flex: 0 1 132px; }
+  .add-row button {
+    padding: 8px 12px;
+    border-radius: 9px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .add-submit { border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+  .add-submit:disabled { opacity: 0.55; cursor: default; }
+  .add-cancel { border: 1px solid var(--border); background: var(--surface); color: var(--text-muted); }
+  .add-hint { font-size: 0.72rem; color: var(--text-muted); }
+  .add-msg { font-size: 0.78rem; color: var(--danger); min-height: 0; }
+  .add-msg:empty { display: none; }
+
+  input[type="search"] {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.9rem;
+    font-family: inherit;
+    outline: none;
+  }
+  input[type="search"]:focus { border-color: var(--accent); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; padding-bottom: 2px; }
+  .chip {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .chip.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+
+  .album-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  @media (min-width: 560px) { .album-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; } }
+  @media (min-width: 860px) { .album-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  @media (min-width: 1100px) { .album-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+  .album-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 8px 6px;
+    box-shadow: var(--shadow);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .album-card:active { border-color: var(--accent); }
+  .album-card.custom { border-style: dashed; }
+  .album-top { display: flex; align-items: center; justify-content: space-between; gap: 2px; min-width: 0; }
+  .ticker {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .star-btn {
+    border: none;
+    background: none;
+    padding: 0;
+    min-width: 26px;
+    min-height: 26px;
+    margin: -5px -5px -5px 0;
+    font-size: 0.82rem;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--text-muted);
+    flex: none;
+  }
+  .star-btn.on { color: var(--star); }
+  .ko-name {
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .en-name {
+    display: none;
+    font-size: 0.64rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (min-width: 640px) { .en-name { display: block; } }
+  .album-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 0.6rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+    min-width: 0;
+  }
+  .cat-tag {
+    background: var(--surface-soft);
+    padding: 1px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 72%;
+  }
+  .cnt { white-space: nowrap; font-family: 'JetBrains Mono', monospace; }
+  .cnt.has { color: var(--accent); font-weight: 600; }
+
+  .detail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .detail-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .back-btn, .refresh-btn, .del-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    padding: 7px 11px;
+    border-radius: 9px;
+    font-size: 0.82rem;
+    font-family: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .refresh-btn { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+  .del-btn { color: var(--danger); border-color: var(--danger); background: transparent; }
+  .del-btn.armed { background: var(--danger); color: #fff; }
+  .detail-title { margin: 0 0 2px; font-size: 1.15rem; font-weight: 700; }
+  .detail-sub { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 10px; }
+
+  .day-group { margin-bottom: 14px; }
+  .day-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--accent);
+    padding: 3px 9px;
+    background: var(--accent-soft);
+    border-radius: 999px;
+    display: inline-block;
+    margin-bottom: 6px;
+    font-family: 'JetBrains Mono', 'Pretendard', sans-serif;
+  }
+
+  .news-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    margin-bottom: 6px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .news-card.expanded { border-color: var(--accent); }
+  .news-head { padding: 10px 12px; cursor: pointer; }
+  .news-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    margin-bottom: 3px;
+  }
+  .sent-badge {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 0.66rem;
+    font-weight: 700;
+    line-height: 1.35;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+    letter-spacing: -0.01em;
+  }
+  .sent-badge.bull { color: var(--sent-bull); background: var(--sent-bull-bg); border-color: var(--sent-bull-bd); }
+  .sent-badge.bear { color: var(--sent-bear); background: var(--sent-bear-bg); border-color: var(--sent-bear-bd); }
+  .sent-badge.neutral { color: var(--text-muted); background: var(--surface-soft); border-color: var(--border); }
+
+  .sent-filters { display: flex; flex-wrap: wrap; gap: 5px; margin: -4px 0 10px; }
+  .sent-filters .chip { font-size: 0.74rem; padding: 4px 10px; }
+  .sent-filters .chip.bull.active { background: var(--sent-bull); border-color: var(--sent-bull); color: #fff; }
+  .sent-filters .chip.bear.active { background: var(--sent-bear); border-color: var(--sent-bear); color: #fff; }
+  .sent-filters .chip.neutral.active { background: var(--text-muted); border-color: var(--text-muted); color: var(--surface); }
+  .news-time { font-family: 'JetBrains Mono', monospace; font-weight: 600; color: var(--text); }
+  .news-title { font-size: 0.92rem; font-weight: 700; line-height: 1.45; word-break: keep-all; }
+  .news-body { display: none; padding: 0 12px 12px; border-top: 1px dashed var(--border); }
+  .news-card.expanded .news-body { display: block; }
+  .news-summary { margin-top: 9px; font-size: 0.88rem; line-height: 1.6; word-break: keep-all; color: var(--text); }
+  .news-en { margin-top: 6px; font-size: 0.74rem; color: var(--text-muted); line-height: 1.4; }
+  .full-btn {
+    margin-top: 9px;
+    border: 1px solid var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 7px 11px;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .full-body {
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--border);
+    font-size: 0.88rem;
+    line-height: 1.65;
+    white-space: pre-line;
+    word-break: keep-all;
+  }
+  .orig-row { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .orig-link {
+    display: inline-block;
+    padding: 7px 11px;
+    border-radius: 8px;
+    background: var(--surface-soft);
+    color: var(--text);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 0.8rem;
+    border: 1px solid var(--border);
+  }
+
+  .status-msg { text-align: center; padding: 28px 14px; color: var(--text-muted); font-size: 0.9rem; }
+
+  .ask-bar {
+    margin-top: 18px;
+    padding: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: center;
+  }
+  .ask-link {
+    display: inline-block;
+    padding: 8px 13px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 0.8rem;
+    border: 1px solid var(--accent);
+  }
+  .inline-ask { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="view"><div class="status-msg">불러오는 중...</div></div>
+</div>
+
+<script>
+const API_BASE = "https://stock-news-album-api.tommyoon007.workers.dev";
+const ADD_SEARCH_HINT = "티커 또는 회사명(영문)을 넣으면 Yahoo에서 종목명을 찾아 드려요. 예: TSLA, MU, 005930.KS, BRK-B";
+const EMPTY_SUMMARY_MSG = "언론사 요약이 비어 있어요. 아래 원문 기사 링크를 눌러 확인해 주세요.";
+const SHOW_ASK = false;
+
+let holdings = [];
+let activeCat = "전체";
+let query = "";
+let selectedTicker = null;
+let detailState = { loading: false, news: [], info: null, error: null };
+let expandedId = null;
+let articleCache = {};
+let loadingArticleId = null;
+let fullCache = {};
+let loadingFullId = null;
+let sentFilter = "all";
+let addPanelOpen = false;
+let addBusy = false;
+let addMsg = "";
+let delArmed = false;
+let loadError = null;
+let loaded = false;
+
+const SENT_LABEL = { bull: "🟢 호재", bear: "🔴 악재", neutral: "⚪ 중립" };
+const CATS = ["신규·기타", "코인·크립토", "AI·반도체", "빅테크", "AI·소프트웨어", "미디어·소비", "금융·배당", "헬스케어", "에너지·원자력", "로봇·소재"];
+function sentOf(n) {
+  const s = n && n.sentiment;
+  return s === "bull" || s === "bear" ? s : "neutral";
+}
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function apiUrl(path) { return API_BASE + path; }
+
+function isFav(t) { return localStorage.getItem("alb_fav_" + t) === "1"; }
+function toggleFav(t, e) {
+  e.stopPropagation();
+  if (isFav(t)) localStorage.removeItem("alb_fav_" + t);
+  else localStorage.setItem("alb_fav_" + t, "1");
+  render();
+}
+
+async function loadHoldings() {
+  try {
+    const res = await fetch(apiUrl("/api/load"));
+    const data = await res.json();
+    if (data && data.holdings) {
+      holdings = data.holdings;
+      loadError = null;
+    } else {
+      loadError = (data && data.error) || "목록을 불러오지 못했어요";
+    }
+  } catch (err) {
+    loadError = String(err);
+  }
+  loaded = true;
+}
+
+async function openTicker(ticker, refresh = false) {
+  if (ticker !== selectedTicker) { sentFilter = "all"; delArmed = false; }
+  selectedTicker = ticker;
+  expandedId = null;
+  detailState = { loading: true, news: [], info: holdings.find(h => h.ticker === ticker), error: null };
+  render();
+  try {
+    const res = await fetch(apiUrl(`/api/news?ticker=${encodeURIComponent(ticker)}${refresh ? "&refresh=1" : ""}`));
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    detailState = { loading: false, news: data.news || [], info: data.info, error: data.fetch_error };
+    const idx = holdings.findIndex(h => h.ticker === ticker);
+    if (idx >= 0 && data.news) {
+      holdings[idx].count = data.news.length;
+      if (data.news[0]) holdings[idx].latest_date = data.news[0].date_kst;
+    }
+  } catch (err) {
+    detailState = { loading: false, news: [], info: detailState.info, error: String(err) };
+  }
+  render();
+}
+
+async function toggleArticle(item) {
+  if (expandedId === item.id) { expandedId = null; render(); return; }
+  expandedId = item.id;
+  try {
+    localStorage.setItem("selected_article", JSON.stringify({
+      ticker: selectedTicker, title: item.title, title_ko: item.title_ko || item.title,
+      sentiment: sentOf(item), source: item.source, date_kst: item.date_kst, time_kst: item.time_kst, link: item.link
+    }));
+  } catch (_) {}
+  if (!articleCache[item.id] && !item.summary_ko && item.summary) {
+    loadingArticleId = item.id;
+    render();
+    try {
+      const res = await fetch(apiUrl(`/api/article?id=${encodeURIComponent(item.id)}`));
+      const data = await res.json();
+      if (!data.error) {
+        articleCache[item.id] = data;
+        item.title_ko = data.title_ko || item.title_ko;
+        item.summary_ko = data.summary_ko || item.summary_ko;
+        item.sentiment = data.sentiment || item.sentiment;
+      }
+    } catch (_) {}
+    loadingArticleId = null;
+  }
+  render();
+}
+
+async function loadFullArticle(item, e) {
+  e.stopPropagation();
+  if (loadingFullId === item.id) return;
+  loadingFullId = item.id;
+  render();
+  try {
+    const res = await fetch(apiUrl(`/api/full_article?id=${encodeURIComponent(item.id)}`));
+    const data = await res.json();
+    fullCache[item.id] = data.full_ko || data.blocked || "본문을 불러오지 못했어요.";
+  } catch (err) {
+    fullCache[item.id] = "본문을 불러오는 중 오류가 났어요.";
+  }
+  loadingFullId = null;
+  render();
+}
+
+async function submitAddTicker() {
+  if (addBusy) return;
+  const tEl = document.getElementById("addTicker");
+  const nEl = document.getElementById("addName");
+  const cEl = document.getElementById("addCat");
+  const ticker = (tEl ? tEl.value : "").trim().toUpperCase();
+  const name = (nEl ? nEl.value : "").trim();
+  const cat = cEl ? cEl.value : "신규·기타";
+  if (!ticker) { addMsg = "티커를 입력해 주세요 (예: TSLA, MU, 005930.KS)"; render(); return; }
+  addBusy = true;
+  addMsg = `${ticker} 뉴스를 실시간으로 모으고 있어요...`;
+  render();
+  try {
+    const res = await fetch(apiUrl("/api/tickers"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticker, name: name || undefined, ko: name || undefined, cat })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      addBusy = false;
+      addMsg = data.error || "종목을 추가하지 못했어요";
+      render();
+      return;
+    }
+    addBusy = false;
+    addPanelOpen = false;
+    addMsg = "";
+    activeCat = "전체";
+    query = "";
+    await loadHoldings();
+    if (!holdings.some(h => h.ticker === data.ticker)) {
+      holdings.push(Object.assign({}, data.info || { ticker: data.ticker }, {
+        count: (data.news || []).length,
+        latest_date: data.news && data.news[0] ? data.news[0].date_kst : null
+      }));
+    }
+    selectedTicker = data.ticker;
+    sentFilter = "all";
+    expandedId = null;
+    detailState = { loading: false, news: data.news || [], info: data.info, error: data.fetch_error };
+    const idx = holdings.findIndex(h => h.ticker === data.ticker);
+    if (idx >= 0) { holdings[idx].count = (data.news || []).length; if (data.news && data.news[0]) holdings[idx].latest_date = data.news[0].date_kst; }
+    render();
+  } catch (err) {
+    addBusy = false;
+    addMsg = "네트워크 오류: " + String(err);
+    render();
+  }
+}
+
+async function deleteTicker(ticker) {
+  if (!delArmed) { delArmed = true; render(); return; }
+  delArmed = false;
+  render();
+  try {
+    const res = await fetch(apiUrl(`/api/tickers?ticker=${encodeURIComponent(ticker)}`), { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok || data.error) { loadError = data.error || "삭제하지 못했어요"; selectedTicker = null; render(); return; }
+    holdings = holdings.filter(h => h.ticker !== ticker);
+    await loadHoldings();
+    holdings = holdings.filter(h => h.ticker !== ticker);
+    selectedTicker = null;
+    render();
+  } catch (err) {
+    loadError = String(err);
+    selectedTicker = null;
+    render();
+  }
+}
+
+function renderAddPanel() {
+  if (!addPanelOpen) return "";
+  const opts = CATS.map(c => `<option value="${esc(c)}"${c === "신규·기타" ? " selected" : ""}>${esc(c)}</option>`).join("");
+  return `
+    <div class="add-panel" id="addPanel">
+      <div class="add-row">
+        <input id="addTicker" placeholder="티커 (예: TSLA, MU, 005930.KS)" autocapitalize="characters" autocomplete="off" />
+        <input id="addName" placeholder="한글 이름 (선택: 테슬라)" autocomplete="off" />
+        <select id="addCat">${opts}</select>
+        <button type="button" class="add-submit" id="addSubmit"${addBusy ? " disabled" : ""}>${addBusy ? "수집 중..." : "＋ 추가하고 뉴스 받기"}</button>
+        <button type="button" class="add-cancel" id="addCancel">닫기</button>
+      </div>
+      <div class="add-hint">${esc(ADD_SEARCH_HINT)} · 추가한 종목은 계정이 아니라 서버(Cloudflare KV)에 저장돼 어느 기기에서나 같이 보이고, 매일 자동으로 뉴스가 쌓여요.</div>
+      <div class="add-msg">${esc(addMsg)}</div>
+    </div>`;
+}
+
+function renderGrid() {
+  if (!loaded) {
+    document.getElementById("view").innerHTML = `<div class="status-msg">뉴스 앨범을 불러오는 중...</div>`;
+    return;
+  }
+  const cats = ["전체", "⭐ 관심", ...Array.from(new Set(holdings.map(h => h.cat)))];
+  let list = holdings.slice();
+  if (activeCat === "⭐ 관심") list = list.filter(h => isFav(h.ticker));
+  else if (activeCat !== "전체") list = list.filter(h => h.cat === activeCat);
+  const q = query.trim().toLowerCase();
+  if (q) {
+    list = list.filter(h =>
+      h.ticker.toLowerCase().includes(q) ||
+      (h.name || "").toLowerCase().includes(q) ||
+      (h.ko || "").toLowerCase().includes(q)
+    );
+  }
+  const customCount = holdings.filter(h => h.custom).length;
+  const view = document.getElementById("view");
+  view.innerHTML = `
+    <header>
+      <div class="title-row">
+        <h1>🗂️ 종목 뉴스_앨범</h1>
+        <div class="head-actions">
+          <div class="stats">${holdings.length}종목${customCount ? ` · 추가 ${customCount}` : ""}</div>
+          <button type="button" class="add-toggle" id="addToggle">${addPanelOpen ? "✕ 닫기" : "＋ 종목 추가"}</button>
+        </div>
+      </div>
+      ${renderAddPanel()}
+      <input type="search" id="qInput" placeholder="티커 또는 종목명 검색 (예: MSTR, 엔비디아, XRPN)..." value="${esc(query)}" />
+      <div class="chips" id="chips"></div>
+    </header>
+    <main class="album-grid" id="grid"></main>
+  `;
+  document.getElementById("addToggle").onclick = () => { addPanelOpen = !addPanelOpen; addMsg = ""; render(); };
+  if (addPanelOpen) {
+    const sub = document.getElementById("addSubmit");
+    if (sub) sub.onclick = submitAddTicker;
+    const cancel = document.getElementById("addCancel");
+    if (cancel) cancel.onclick = () => { addPanelOpen = false; addMsg = ""; render(); };
+    const at = document.getElementById("addTicker");
+    if (at) at.addEventListener("keydown", e => { if (e.key === "Enter") submitAddTicker(); });
+    const an = document.getElementById("addName");
+    if (an) an.addEventListener("keydown", e => { if (e.key === "Enter") submitAddTicker(); });
+  }
+  const input = document.getElementById("qInput");
+  input.addEventListener("input", e => { query = e.target.value; render(); });
+  if (q) { input.focus(); try { input.setSelectionRange(q.length, q.length); } catch (_) {} }
+
+  const chips = document.getElementById("chips");
+  cats.forEach(c => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip" + (activeCat === c ? " active" : "");
+    b.textContent = c;
+    b.onclick = () => { activeCat = c; render(); };
+    chips.appendChild(b);
+  });
+
+  const grid = document.getElementById("grid");
+  if (loadError) {
+    grid.innerHTML = `<div class="status-msg" style="grid-column:1/-1">${esc(loadError)}</div>`;
+    return;
+  }
+  if (!list.length) {
+    grid.innerHTML = `<div class="status-msg" style="grid-column:1/-1">${holdings.length ? "해당하는 종목이 없어요." : "아직 종목이 없어요. ＋ 종목 추가로 추가해 보세요."}</div>`;
+    return;
+  }
+  list.forEach(h => {
+    const card = document.createElement("div");
+    card.className = "album-card" + (h.custom ? " custom" : "");
+    card.onclick = () => openTicker(h.ticker, false);
+    const fav = isFav(h.ticker);
+    const countTxt = h.count > 0 ? `${h.count}건` : "—";
+    card.innerHTML = `
+      <div class="album-top">
+        <span class="ticker">${esc(h.ticker)}</span>
+        <button type="button" class="star-btn ${fav ? "on" : ""}" aria-label="즐겨찾기">${fav ? "★" : "☆"}</button>
+      </div>
+      <div class="ko-name">${esc(h.ko)}</div>
+      <div class="en-name">${esc(h.name)}</div>
+      <div class="album-foot">
+        <span class="cat-tag">${esc(h.cat)}</span>
+        <span class="cnt ${h.count > 0 ? "has" : ""}">${countTxt}</span>
+      </div>
+    `;
+    card.querySelector(".star-btn").onclick = (e) => toggleFav(h.ticker, e);
+    grid.appendChild(card);
+  });
+}
+
+function renderDetail() {
+  const view = document.getElementById("view");
+  const info = detailState.info || holdings.find(h => h.ticker === selectedTicker) || { ticker: selectedTicker, ko: selectedTicker, name: "" };
+  const allNews = detailState.news || [];
+  const counts = { bull: 0, bear: 0, neutral: 0 };
+  allNews.forEach(n => { counts[sentOf(n)] += 1; });
+
+  view.innerHTML = `
+    <div class="detail-head">
+      <button type="button" class="back-btn" id="backBtn">← 전체 앨범</button>
+      <div class="detail-btns">
+        ${info.custom ? `<button type="button" class="del-btn${delArmed ? " armed" : ""}" id="delBtn">${delArmed ? "정말 삭제할까요?" : "🗑 종목 삭제"}</button>` : ""}
+        <button type="button" class="refresh-btn" id="refBtn">${detailState.loading ? "불러오는 중..." : "🔄 최신 뉴스 새로고침"}</button>
+      </div>
+    </div>
+    <h2 class="detail-title">${esc(info.ticker)} · ${esc(info.ko)}</h2>
+    <div class="detail-sub">${esc(info.name)}${info.custom ? " · 직접 추가한 종목" : ""} · 헤드라인을 누르면 기사 내용이 열립니다 · 시각은 KST</div>
+    ${allNews.length ? '<div class="sent-filters" id="sentFilters"></div>' : ""}
+    <div id="newsArea"></div>
+  `;
+
+  document.getElementById("backBtn").onclick = () => { selectedTicker = null; delArmed = false; render(); };
+  document.getElementById("refBtn").onclick = () => { if (!detailState.loading) openTicker(selectedTicker, true); };
+  const delBtn = document.getElementById("delBtn");
+  if (delBtn) delBtn.onclick = () => deleteTicker(selectedTicker);
+
+  if (allNews.length) {
+    const bar = document.getElementById("sentFilters");
+    const mk = (key, label, cls) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip" + (cls ? " " + cls : "") + (sentFilter === key ? " active" : "");
+      b.textContent = label;
+      b.onclick = () => { sentFilter = key; render(); };
+      bar.appendChild(b);
+    };
+    mk("all", `전체 ${allNews.length}`, "");
+    mk("bull", `${SENT_LABEL.bull} ${counts.bull}`, "bull");
+    mk("bear", `${SENT_LABEL.bear} ${counts.bear}`, "bear");
+    mk("neutral", `${SENT_LABEL.neutral} ${counts.neutral}`, "neutral");
+  }
+
+  const area = document.getElementById("newsArea");
+  if (detailState.loading && !allNews.length) {
+    area.innerHTML = `<div class="status-msg">최신 뉴스를 모으고 있어요...</div>`;
+    return;
+  }
+  if (!allNews.length) {
+    area.innerHTML = `<div class="status-msg">아직 불러온 뉴스가 없어요.${detailState.error ? "<br>(" + esc(detailState.error) + ")" : ""}</div>`;
+    return;
+  }
+
+  const shown = sentFilter === "all" ? allNews : allNews.filter(n => sentOf(n) === sentFilter);
+  if (!shown.length) {
+    area.innerHTML = `<div class="status-msg">${SENT_LABEL[sentFilter]} 기사가 아직 없어요. 다른 배지를 눌러 보세요.</div>`;
+    return;
+  }
+
+  const groups = {};
+  shown.forEach(n => { if (!groups[n.date_kst]) groups[n.date_kst] = []; groups[n.date_kst].push(n); });
+
+  Object.keys(groups).sort((a, b) => b.localeCompare(a)).forEach(dateKey => {
+    const grp = document.createElement("section");
+    grp.className = "day-group";
+    const lbl = document.createElement("div");
+    lbl.className = "day-label";
+    lbl.textContent = dateKey + " (KST)";
+    grp.appendChild(lbl);
+
+    groups[dateKey].forEach(n => {
+      const isExp = expandedId === n.id;
+      const card = document.createElement("div");
+      card.className = "news-card" + (isExp ? " expanded" : "");
+      const head = document.createElement("div");
+      head.className = "news-head";
+      head.onclick = () => toggleArticle(n);
+      const sent = sentOf(n);
+      head.innerHTML = `
+        <div class="news-meta">
+          <span class="news-time">${esc(n.time_kst)}</span>
+          <span>·</span>
+          <span>${esc(n.source || "뉴스")}</span>
+          <span class="sent-badge ${sent}">${SENT_LABEL[sent]}</span>
+        </div>
+        <div class="news-title"></div>
+      `;
+      head.querySelector(".news-title").textContent = n.title_ko || n.title;
+
+      const body = document.createElement("div");
+      body.className = "news-body";
+      if (isExp) {
+        const cached = articleCache[n.id] || n;
+        let sumText;
+        if (loadingArticleId === n.id) sumText = "기사 내용을 불러오는 중이에요...";
+        else if (cached.summary_ko || cached.summary) sumText = cached.summary_ko || cached.summary;
+        else sumText = EMPTY_SUMMARY_MSG;
+        const sumEl = document.createElement("div");
+        sumEl.className = "news-summary";
+        sumEl.textContent = sumText;
+        body.appendChild(sumEl);
+
+        if (n.title_ko && n.title_ko !== n.title) {
+          const enEl = document.createElement("div");
+          enEl.className = "news-en";
+          enEl.textContent = "원제: " + n.title;
+          body.appendChild(enEl);
+        }
+
+        const fullText = fullCache[n.id] || cached.full_ko || n.full_ko;
+        if (fullText) {
+          const fullEl = document.createElement("div");
+          fullEl.className = "full-body";
+          fullEl.textContent = fullText;
+          body.appendChild(fullEl);
+        } else {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "full-btn";
+          btn.textContent = loadingFullId === n.id ? "전체 기사 번역해서 불러오는 중..." : "📖 전체 기사 자세히 읽기 (본문 한글 번역)";
+          btn.onclick = (e) => loadFullArticle(n, e);
+          body.appendChild(btn);
+        }
+
+        const row = document.createElement("div");
+        row.className = "orig-row";
+        if (n.link) {
+          const a = document.createElement("a");
+          a.className = "orig-link";
+          a.href = n.link;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = "🔗 기사 원문 새 창으로 보기";
+          row.appendChild(a);
+        }
+        body.appendChild(row);
+      }
+      card.append(head, body);
+      grp.appendChild(card);
+    });
+    area.appendChild(grp);
+  });
+}
+
+function render() {
+  if (selectedTicker) renderDetail();
+  else renderGrid();
+}
+
+(async function init() {
+  render();
+  await loadHoldings();
+  render();
+})();
+</script>
+</body>
+</html>

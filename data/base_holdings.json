@@ -1,0 +1,242 @@
+[
+ {
+  "ticker": "MSTR",
+  "yf": "MSTR",
+  "name": "Strategy",
+  "ko": "스트래티지",
+  "cat": "코인·크립토",
+  "ko_q": "스트래티지 OR MSTR"
+ },
+ {
+  "ticker": "BTC",
+  "yf": "BTC-USD",
+  "name": "Bitcoin",
+  "ko": "비트코인",
+  "cat": "코인·크립토",
+  "ko_q": "비트코인 시세 OR ETF"
+ },
+ {
+  "ticker": "XRPN",
+  "yf": "XRPN",
+  "name": "Evernorth Holdings",
+  "ko": "에버노스 (아마다)",
+  "cat": "코인·크립토",
+  "ko_q": "에버노스 XRPN OR XRPL"
+ },
+ {
+  "ticker": "BMNR",
+  "yf": "BMNR",
+  "name": "BitMine Immersion",
+  "ko": "비트마인",
+  "cat": "코인·크립토",
+  "ko_q": "비트마인 BMNR"
+ },
+ {
+  "ticker": "NVDA",
+  "yf": "NVDA",
+  "name": "NVIDIA",
+  "ko": "엔비디아",
+  "cat": "AI·반도체",
+  "ko_q": "엔비디아 주가 OR NVDA"
+ },
+ {
+  "ticker": "AVGO",
+  "yf": "AVGO",
+  "name": "Broadcom",
+  "ko": "브로드컴",
+  "cat": "AI·반도체",
+  "ko_q": "브로드컴 주가 OR AVGO"
+ },
+ {
+  "ticker": "INTC",
+  "yf": "INTC",
+  "name": "Intel",
+  "ko": "인텔",
+  "cat": "AI·반도체",
+  "ko_q": "인텔 주가 OR INTC"
+ },
+ {
+  "ticker": "SMH",
+  "yf": "SMH",
+  "name": "VanEck Semiconductor ETF",
+  "ko": "반도체 ETF (SMH)",
+  "cat": "AI·반도체",
+  "ko_q": "반도체 ETF SMH"
+ },
+ {
+  "ticker": "SOXX",
+  "yf": "SOXX",
+  "name": "iShares Semiconductor ETF",
+  "ko": "반도체 ETF (SOXX)",
+  "cat": "AI·반도체",
+  "ko_q": "반도체 ETF SOXX"
+ },
+ {
+  "ticker": "AAPL",
+  "yf": "AAPL",
+  "name": "Apple",
+  "ko": "애플",
+  "cat": "빅테크",
+  "ko_q": "애플 주가 OR 아이폰 AAPL"
+ },
+ {
+  "ticker": "MSFT",
+  "yf": "MSFT",
+  "name": "Microsoft",
+  "ko": "마이크로소프트",
+  "cat": "빅테크",
+  "ko_q": "마이크로소프트 주가 OR MSFT"
+ },
+ {
+  "ticker": "GOOGL",
+  "yf": "GOOGL",
+  "name": "Alphabet",
+  "ko": "알파벳 (구글)",
+  "cat": "빅테크",
+  "ko_q": "구글 알파벳 주가 OR GOOGL"
+ },
+ {
+  "ticker": "AMZN",
+  "yf": "AMZN",
+  "name": "Amazon",
+  "ko": "아마존",
+  "cat": "빅테크",
+  "ko_q": "아마존 주가 OR AWS AMZN"
+ },
+ {
+  "ticker": "META",
+  "yf": "META",
+  "name": "Meta Platforms",
+  "ko": "메타",
+  "cat": "빅테크",
+  "ko_q": "메타 주가 OR META"
+ },
+ {
+  "ticker": "NFLX",
+  "yf": "NFLX",
+  "name": "Netflix",
+  "ko": "넷플릭스",
+  "cat": "빅테크",
+  "ko_q": "넷플릭스 주가 OR NFLX"
+ },
+ {
+  "ticker": "PLTR",
+  "yf": "PLTR",
+  "name": "Palantir",
+  "ko": "팔란티어",
+  "cat": "AI·소프트웨어",
+  "ko_q": "팔란티어 주가 OR PLTR"
+ },
+ {
+  "ticker": "DIS",
+  "yf": "DIS",
+  "name": "Walt Disney",
+  "ko": "디즈니",
+  "cat": "미디어·소비",
+  "ko_q": "디즈니 주가 OR DIS"
+ },
+ {
+  "ticker": "DJT",
+  "yf": "DJT",
+  "name": "Trump Media & Technology",
+  "ko": "트럼프 미디어",
+  "cat": "미디어·소비",
+  "ko_q": "트럼프 미디어 DJT"
+ },
+ {
+  "ticker": "KO",
+  "yf": "KO",
+  "name": "Coca-Cola",
+  "ko": "코카콜라",
+  "cat": "미디어·소비",
+  "ko_q": "코카콜라 주가 OR KO"
+ },
+ {
+  "ticker": "DKNG",
+  "yf": "DKNG",
+  "name": "DraftKings",
+  "ko": "드래프트킹즈",
+  "cat": "미디어·소비",
+  "ko_q": "드래프트킹즈 DKNG"
+ },
+ {
+  "ticker": "V",
+  "yf": "V",
+  "name": "Visa",
+  "ko": "비자",
+  "cat": "금융·배당",
+  "ko_q": "비자 주가 Visa"
+ },
+ {
+  "ticker": "MA",
+  "yf": "MA",
+  "name": "Mastercard",
+  "ko": "마스터카드",
+  "cat": "금융·배당",
+  "ko_q": "마스터카드 주가"
+ },
+ {
+  "ticker": "MRK",
+  "yf": "MRK",
+  "name": "Merck & Co.",
+  "ko": "머크",
+  "cat": "헬스케어",
+  "ko_q": "머크 주가 MRK"
+ },
+ {
+  "ticker": "GFUZ",
+  "yf": "GFUZ",
+  "name": "General Fusion",
+  "ko": "제너럴 퓨전",
+  "cat": "에너지·원자력",
+  "ko_q": "제너럴 퓨전 GFUZ"
+ },
+ {
+  "ticker": "CEG",
+  "yf": "CEG",
+  "name": "Constellation Energy",
+  "ko": "컨스텔레이션 에너지",
+  "cat": "에너지·원자력",
+  "ko_q": "컨스텔레이션 에너지 CEG"
+ },
+ {
+  "ticker": "BWXT",
+  "yf": "BWXT",
+  "name": "BWX Technologies",
+  "ko": "BWX 테크놀로지스",
+  "cat": "에너지·원자력",
+  "ko_q": "BWX 테크놀로지스 BWXT"
+ },
+ {
+  "ticker": "AMSC",
+  "yf": "AMSC",
+  "name": "American Superconductor",
+  "ko": "아메리칸 슈퍼컨덕터",
+  "cat": "에너지·원자력",
+  "ko_q": "아메리칸 슈퍼컨덕터 AMSC"
+ },
+ {
+  "ticker": "OXY",
+  "yf": "OXY",
+  "name": "Occidental Petroleum",
+  "ko": "옥시덴탈 페트롤리움 (석유·가스)",
+  "cat": "에너지·원자력",
+  "ko_q": "옥시덴탈 페트롤리움 OXY 주가"
+ },
+ {
+  "ticker": "MP",
+  "yf": "MP",
+  "name": "MP Materials",
+  "ko": "MP 머티리얼즈",
+  "cat": "로봇·소재",
+  "ko_q": "MP 머티리얼즈 희토류"
+ },
+ {
+  "ticker": "ROBO",
+  "yf": "ROBO",
+  "name": "ROBO Global Robotics ETF",
+  "ko": "로봇 ETF (ROBO)",
+  "cat": "로봇·소재",
+  "ko_q": "로봇 ETF ROBO"
+ }
+]

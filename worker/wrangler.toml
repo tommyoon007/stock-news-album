@@ -1,0 +1,14 @@
+# stock-news-album-api — Cloudflare Worker 설정 (참고용 · 배포는 scripts/deploy_worker.py 사용)
+# 배포: CLOUDFLARE_API_TOKEN=... python3 scripts/deploy_worker.py
+name = "stock-news-album-api"
+main = "index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "ALBUM"
+id = "e949cb552fd740339d709f4cee3025d1"
+
+[triggers]
+# 20분마다 4종목씩 순환 수집 (종목 약 34개 → 종목당 약 3시간 주기로 최신 뉴스 누적)
+crons = ["*/20 * * * *"]
