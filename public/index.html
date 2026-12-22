@@ -103,6 +103,21 @@
     white-space: nowrap;
   }
   .add-toggle:active { opacity: 0.75; }
+  .del-toggle {
+    border: 1px solid var(--danger);
+    background: transparent;
+    color: var(--danger);
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .del-toggle:active { opacity: 0.75; }
+  .del-toggle.on { background: var(--danger); color: #fff; }
+  .del-toggle.disabled { opacity: 0.42; border-color: var(--border); color: var(--text-muted); }
 
   .add-panel {
     background: var(--surface);
@@ -305,31 +320,33 @@
     padding: 10px 12px;
   }
   .card-acts { display: inline-flex; align-items: center; gap: 1px; flex: none; }
-  .album-card.custom .star-btn { margin-right: 0; }
-  .del-mini {
-    border: none;
-    background: none;
-    padding: 0;
-    min-width: 26px;
-    min-height: 26px;
-    margin: -5px -6px -5px 0;
-    font-size: 0.95rem;
-    line-height: 1;
+  .card-del {
+    border: 1px solid var(--danger);
+    background: transparent;
+    color: var(--danger);
+    border-radius: 6px;
+    font-size: 0.62rem;
     font-weight: 700;
     font-family: inherit;
+    line-height: 1;
+    padding: 5px 7px;
+    min-height: 24px;
+    margin: -4px -5px -4px 0;
     cursor: pointer;
-    color: var(--text-muted);
+    white-space: nowrap;
     flex: none;
     -webkit-tap-highlight-color: transparent;
   }
-  .del-mini:active { color: var(--danger); }
-  .del-mini.armed {
-    background: var(--danger);
-    color: #fff;
-    border-radius: 6px;
-    font-size: 0.6rem;
-    padding: 0 6px;
-    white-space: nowrap;
+  .card-del:active { opacity: 0.75; }
+  .card-del.armed { background: var(--danger); color: #fff; }
+  .del-mode-bar {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--sent-bear);
+    background: var(--sent-bear-bg);
+    border: 1px solid var(--sent-bear-bd);
+    border-radius: 9px;
+    padding: 6px 10px;
   }
 
   .detail-head {
@@ -570,6 +587,7 @@ let addPanelOpen = false;
 let addBusy = false;
 let addMsg = "";
 let delArmed = false;
+let delMode = false;
 let loadError = null;
 let loaded = false;
 let delArmTicker = null;
@@ -645,7 +663,7 @@ async function loadHoldings() {
 }
 
 async function openTicker(ticker, refresh = false) {
-  if (ticker !== selectedTicker) { sentFilter = "all"; delArmed = false; }
+  if (ticker !== selectedTicker) { sentFilter = "all"; delArmed = false; delMode = false; delArmTicker = null; }
   selectedTicker = ticker;
   setUrlTicker(ticker);
   expandedId = null;
@@ -780,6 +798,7 @@ async function performDeleteTicker(ticker) {
     holdings = holdings.filter(h => h.ticker !== ticker);
     await loadHoldings();
     holdings = holdings.filter(h => h.ticker !== ticker);
+    if (delMode && !holdings.some(h => h.custom)) delMode = false;
     if (selectedTicker === ticker) { selectedTicker = null; clearUrlTicker(); }
     showToast(`${ticker} 삭제했어요`);
     render();
@@ -793,6 +812,14 @@ async function performDeleteTicker(ticker) {
 function deleteTicker(ticker) {
   if (!delArmed) { delArmed = true; render(); return; }
   performDeleteTicker(ticker);
+}
+
+function toggleDeleteMode() {
+  if (!holdings.some(h => h.custom)) { showToast("삭제할 관심 종목이 없어요"); return; }
+  delMode = !delMode;
+  delArmTicker = null;
+  clearTimeout(delArmTimer);
+  render();
 }
 
 function armOrDeleteFromCard(ticker, e) {
@@ -839,14 +866,15 @@ function renderGrid() {
     h.ticker.toLowerCase().includes(q) ||
     (h.name || "").toLowerCase().includes(q) ||
     (h.ko || "").toLowerCase().includes(q);
-  const favFirst = (list) => list.slice().sort((a, b) => (isFav(b.ticker) ? 1 : 0) - (isFav(a.ticker) ? 1 : 0));
-  const allBase = holdings.filter(h => !h.custom);
-  const allCustom = holdings.filter(h => h.custom);
-  const baseShown = favFirst(allBase.filter(matches));
-  const customShown = favFirst(allCustom.filter(matches));
+  const tickerSort = (list) => list.slice().sort((a, b) => (a.ticker < b.ticker ? -1 : a.ticker > b.ticker ? 1 : 0));
+  const allBase = tickerSort(holdings.filter(h => !h.custom));
+  const allCustom = tickerSort(holdings.filter(h => h.custom));
+  const baseShown = allBase.filter(matches);
+  const customShown = allCustom.filter(matches);
   const totalShown = baseShown.length + customShown.length;
   const showBase = !q || baseShown.length > 0;
   const showCustom = !q || customShown.length > 0;
+  const dm = delMode && allCustom.length > 0;
 
   const view = document.getElementById("view");
   view.innerHTML = `
@@ -856,9 +884,11 @@ function renderGrid() {
         <div class="head-actions">
           <div class="stats">${holdings.length}종목${allCustom.length ? ` · 관심 ${allCustom.length}` : ""}</div>
           <button type="button" class="add-toggle" id="addToggle">${addPanelOpen ? "✕ 닫기" : "＋ 종목 추가"}</button>
+          <button type="button" class="del-toggle${dm ? " on" : ""}${allCustom.length ? "" : " disabled"}" id="delModeToggle" aria-pressed="${dm ? "true" : "false"}">${dm ? "✓ 삭제 완료" : "− 종목 삭제"}</button>
         </div>
       </div>
       ${renderAddPanel()}
+      ${dm ? `<div class="del-mode-bar">삭제 모드 · 관심 종목 카드의 <b>삭제</b>를 두 번 누르면 지워져요. 다 지웠으면 ‘✓ 삭제 완료’를 눌러 주세요.</div>` : ""}
       <input type="search" id="qInput" placeholder="티커 또는 종목명 검색 (예: MSTR, 엔비디아, XRPN)..." value="${esc(query)}" />
     </header>
     ${loadError ? `<div class="status-msg">${esc(loadError)}</div>` : ""}
@@ -883,6 +913,7 @@ function renderGrid() {
     </section>` : ""}
   `;
   document.getElementById("addToggle").onclick = () => { addPanelOpen = !addPanelOpen; addMsg = ""; render(); };
+  document.getElementById("delModeToggle").onclick = toggleDeleteMode;
   if (addPanelOpen) {
     const sub = document.getElementById("addSubmit");
     if (sub) sub.onclick = submitAddTicker;
@@ -913,13 +944,14 @@ function renderGrid() {
       card.onclick = () => openTicker(h.ticker, false);
       const fav = isFav(h.ticker);
       const countTxt = h.count > 0 ? `${h.count}건` : "—";
-      const armed = h.custom && delArmTicker === h.ticker;
+      const armed = dm && h.custom && delArmTicker === h.ticker;
       card.innerHTML = `
         <div class="album-top">
           <span class="ticker">${esc(h.ticker)}</span>
           <span class="card-acts">
-            <button type="button" class="star-btn ${fav ? "on" : ""}" aria-label="즐겨찾기">${fav ? "★" : "☆"}</button>
-            ${h.custom ? `<button type="button" class="del-mini${armed ? " armed" : ""}" aria-label="${esc(h.ticker)} 종목 삭제">${armed ? "삭제?" : "×"}</button>` : ""}
+            ${dm && h.custom
+              ? `<button type="button" class="card-del${armed ? " armed" : ""}" aria-label="${esc(h.ticker)} 종목 삭제">${armed ? "삭제?" : "삭제"}</button>`
+              : `<button type="button" class="star-btn ${fav ? "on" : ""}" aria-label="즐겨찾기">${fav ? "★" : "☆"}</button>`}
           </span>
         </div>
         <div class="ko-name">${esc(h.ko)}</div>
@@ -929,9 +961,10 @@ function renderGrid() {
           <span class="cnt ${h.count > 0 ? "has" : ""}">${countTxt}</span>
         </div>
       `;
-      card.querySelector(".star-btn").onclick = (e) => toggleFav(h.ticker, e);
-      const delMini = card.querySelector(".del-mini");
-      if (delMini) delMini.onclick = (e) => armOrDeleteFromCard(h.ticker, e);
+      const starBtn = card.querySelector(".star-btn");
+      if (starBtn) starBtn.onclick = (e) => toggleFav(h.ticker, e);
+      const cardDel = card.querySelector(".card-del");
+      if (cardDel) cardDel.onclick = (e) => armOrDeleteFromCard(h.ticker, e);
       el.appendChild(card);
     });
   };

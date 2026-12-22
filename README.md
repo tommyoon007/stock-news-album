@@ -11,7 +11,7 @@
 
 | 경로 | 역할 |
 | --- | --- |
-| `public/index.html` | Cloudflare Pages 정적 프론트 (검색 바로 시작 · 보유 종목/관심 종목 섹션 분리 · 카드에서 두 번 눌러 삭제 · URL 해시 `#ticker=` 상태 유지 · 당겨서 새로고침) |
+| `public/index.html` | Cloudflare Pages 정적 프론트 (검색 바로 시작 · 보유 종목/관심 종목 섹션 분리 · 티커 A→Z 정렬 · 상단 `− 종목 삭제`(삭제 모드) · URL 해시 `#ticker=` 상태 유지 · 당겨서 새로고침) |
 | `public/manifest.json`, `public/favicon.ico`, `public/icons/` | PWA 매니페스트(192·512 `any maskable`) · favicon · apple-touch-icon · 안드로이드 둥근 마스킹 안전권(66~70%) 안에 심볼을 그린 아이콘(실측 최대 반경 63.3%) |
 | `worker/index.js` | Cloudflare Worker API · Cron 수집 (KV 바인딩 `ALBUM`) |
 | `worker/wrangler.toml` | Worker 설정 참고본 (실제 배포는 스크립트 사용) |
@@ -22,7 +22,7 @@
 ## API (모두 KST 시각)
 
 - `GET /api/health` 상태
-- `GET /api/load` 종목 목록 (보유 29 + `BTC` + radar 신규 + 추가 종목), 각 `count`·`latest_date`
+- `GET /api/load` 종목 목록 (보유 = stock-radar `radar.json` tickers 자동 동기화 + `BTC` + 추가 종목), 각 `count`·`latest_date`. 응답의 `holdings_source`(`stock-radar` | `fallback`)·`radar_count`·`radar_generated_at(_kst)`·`base_total` 로 출처를 투명하게 표시
 - `GET /api/news?ticker=NVDA[&refresh=1]` 뉴스 60건 (15분 캐시, 오래되면 실시간 수집)
 - `GET /api/article?id=NVDA__abc123` 제목·요약 한글 번역
 - `GET /api/full_article?id=NVDA__abc123` 원문 본문 추출 + 한글 번역 (최대 6문단)
@@ -41,7 +41,7 @@
   - `news:{TICKER}` 종목별 뉴스 60건
   - `idx:stats` 종목별 기사 수·최신일·수집 시각
   - `full:{id}` 본문 번역 캐시, `cache:radar` stock-radar 종목명 캐시(12시간)
-- 기본 목록은 `https://tommyoon007.github.io/stock-radar/data/radar.json`에서 종목명을 동기화하고, 저장소 `data/base_holdings.json`의 한글명·카테고리를 함께 씁니다.
+- 보유 목록은 `https://tommyoon007.github.io/stock-radar/data/radar.json`의 `tickers`(보유 종목)를 자동 동기화합니다(Worker KV `cache:radar` 에 3시간 캐시, cron 실행 때도 만료되었으면 갱신). `BTC`는 항상 보유 섹션에 포함하고, radar.json 조회 실패·빈 응답·형식 이상 시에만 저장소 `data/base_holdings.json`의 내장 기본 29종목+`BTC`로 폴백합니다. 한글명·카테고리는 내장 메타에서 합칩니다.
 - Cron Trigger `*/20 * * * *`: 20분마다 4종목씩 순환 수집 → 종목 약 34개 기준 종목당 약 3시간 주기로 최신 뉴스 누적 (무료 Workers subrequest 한도 50 안에서 동작하도록 배치 4개, 순차 처리)
 
 ## 무료 한도

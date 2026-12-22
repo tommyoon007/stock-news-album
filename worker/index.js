@@ -296,6 +296,13 @@ const CAT_ORDER = {
 };
 const CATS = Object.keys(CAT_ORDER);
 
+// 보유 종목 자동 동기화: stock-radar 공개 JSON의 tickers(보유 목록)를 읽는다.
+// 실패·빈 응답·형식 이상 시에만 내장 BASE_HOLDINGS(보유 29 + BTC)로 폴백한다.
+const RADAR_URL = 'https://tommyoon007.github.io/stock-radar/data/radar.json';
+const RADAR_TTL = 3 * 3600; // radar.json 캐시 3시간 (1~6시간 범위)
+const BASE_MAP = new Map(BASE_HOLDINGS.map((h) => [h.ticker, h]));
+const BTC_META = BASE_HOLDINGS.find((h) => h.ticker === 'BTC');
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -605,54 +612,92 @@ async function writeStats(env, stats) {
   await kv(env).put('idx:stats', JSON.stringify(stats));
 }
 
-async function getRadarNames(env) {
+async function getRadarData(env) {
   const now = nowSec();
   let cache = null;
   try {
     cache = await kv(env).get('cache:radar', 'json');
   } catch (_) {}
-  if (cache && cache.names && now - (cache.ts || 0) < 43200) return cache.names;
+  if (cache && Array.isArray(cache.tickers) && cache.tickers.length && now - (cache.ts || 0) < RADAR_TTL) {
+    return cache;
+  }
   try {
-    const r = await fetchTimeout('https://tommyoon007.github.io/stock-radar/data/radar.json', {}, 5000);
+    const r = await fetchTimeout(RADAR_URL, {}, 5000);
     if (r.ok) {
       const j = await r.json();
-      const names = {};
-      for (const [t, v] of Object.entries(j.tickers || {})) names[t] = (v && v.name) || t;
-      if (Object.keys(names).length) {
-        cache = { ts: now, names };
-        await kv(env).put('cache:radar', JSON.stringify(cache));
+      const src = j && j.tickers;
+      if (src && typeof src === 'object' && !Array.isArray(src)) {
+        const tickers = [];
+        const names = {};
+        for (const [t, v] of Object.entries(src)) {
+          const tk = String(t || '').toUpperCase().trim();
+          if (!tk || tickers.includes(tk)) continue;
+          tickers.push(tk);
+          names[tk] = (v && (v.name || v.ko)) || tk;
+        }
+        if (tickers.length) {
+          const data = {
+            ts: now,
+            tickers,
+            names,
+            count: tickers.length,
+            generated_at: j.generated_at || null,
+            generated_at_kst: j.generated_at_kst || null,
+          };
+          await kv(env).put('cache:radar', JSON.stringify(data));
+          return data;
+        }
       }
     }
   } catch (_) {}
-  return (cache && cache.names) || {};
+  return null;
 }
 
 function catRank(cat) {
   return cat in CAT_ORDER ? CAT_ORDER[cat] : 9;
 }
 
-/** 보유 29 + BTC + radar에 새로 생긴 종목 + 사용자 추가 종목 */
+/**
+ * 보유 목록 = stock-radar radar.json tickers 자동 동기화(+BTC 항상 포함) + 사용자 추가 종목.
+ * radar.json 조회 실패·빈 응답·형식 이상 시 내장 BASE_HOLDINGS(보유 29 + BTC)로 폴백.
+ * 반환: { list, source: 'stock-radar'|'fallback', radar_count, radar_generated_at, radar_generated_at_kst }
+ */
 async function buildHoldings(env) {
-  const [custom, radarNames] = await Promise.all([getCustom(env), getRadarNames(env)]);
+  const [custom, radar] = await Promise.all([getCustom(env), getRadarData(env)]);
   const out = [];
   const seen = new Set();
-  for (const h of BASE_HOLDINGS) {
-    out.push({ ...h, custom: false });
-    seen.add(h.ticker);
+  let source = 'fallback';
+  if (radar && Array.isArray(radar.tickers) && radar.tickers.length) {
+    source = 'stock-radar';
+    for (const t of radar.tickers) {
+      if (seen.has(t)) continue;
+      const base = BASE_MAP.get(t);
+      if (base) {
+        out.push({ ...base, custom: false });
+      } else {
+        const nm = (radar.names && radar.names[t]) || t;
+        out.push({
+          ticker: t,
+          yf: t,
+          name: nm,
+          ko: nm,
+          cat: '신규·기타',
+          ko_q: `${nm} OR ${t} 주가`,
+          custom: false,
+        });
+      }
+      seen.add(t);
+    }
+  } else {
+    for (const h of BASE_HOLDINGS) {
+      out.push({ ...h, custom: false });
+      seen.add(h.ticker);
+    }
   }
-  for (const t of Object.keys(radarNames)) {
-    if (seen.has(t)) continue;
-    const nm = radarNames[t] || t;
-    out.push({
-      ticker: t,
-      yf: t,
-      name: nm,
-      ko: nm,
-      cat: '신규·기타',
-      ko_q: `${nm} OR ${t} 주가`,
-      custom: false,
-    });
-    seen.add(t);
+  // BTC는 radar.json에 없으므로 항상 보유 섹션에 포함
+  if (!seen.has('BTC') && BTC_META) {
+    out.push({ ...BTC_META, custom: false });
+    seen.add('BTC');
   }
   for (const c of custom) {
     if (seen.has(c.ticker)) continue;
@@ -668,7 +713,13 @@ async function buildHoldings(env) {
     seen.add(c.ticker);
   }
   out.sort((a, b) => catRank(a.cat) - catRank(b.cat) || a.ticker.localeCompare(b.ticker));
-  return out;
+  return {
+    list: out,
+    source,
+    radar_count: radar && Array.isArray(radar.tickers) ? radar.tickers.length : 0,
+    radar_generated_at: (radar && radar.generated_at) || null,
+    radar_generated_at_kst: (radar && radar.generated_at_kst) || null,
+  };
 }
 
 function publicInfo(meta) {
@@ -844,7 +895,8 @@ async function refreshTicker(env, meta, opts = {}) {
 /* ---------------- 핸들러 ---------------- */
 
 async function handleLoad(env) {
-  const [holdings, stats] = await Promise.all([buildHoldings(env), readStats(env)]);
+  const [built, stats] = await Promise.all([buildHoldings(env), readStats(env)]);
+  const holdings = built.list;
   const items = holdings.map((h) => {
     const s = stats[h.ticker] || {};
     return {
@@ -853,15 +905,23 @@ async function handleLoad(env) {
       latest_date: s.latest_date || null,
     };
   });
-  return json({ holdings: items, total: items.length });
+  return json({
+    holdings: items,
+    total: items.length,
+    holdings_source: built.source,
+    radar_count: built.radar_count,
+    radar_generated_at: built.radar_generated_at,
+    radar_generated_at_kst: built.radar_generated_at_kst,
+    base_total: items.filter((x) => !x.custom).length,
+  });
 }
 
 async function handleNews(env, url) {
   const ticker = (url.searchParams.get('ticker') || '').toUpperCase().trim();
   const force = url.searchParams.get('refresh') === '1';
   if (!ticker) return json({ error: 'missing ticker' }, 400);
-  const holdings = await buildHoldings(env);
-  const meta = holdings.find((h) => h.ticker === ticker);
+  const built = await buildHoldings(env);
+  const meta = built.list.find((h) => h.ticker === ticker);
   if (!meta) return json({ error: 'unknown ticker' }, 400);
 
   const stats = await readStats(env);
@@ -1050,8 +1110,8 @@ async function handleAddTicker(req, env) {
   if (!TICKER_RE.test(ticker)) {
     return json({ error: '티커 형식을 확인해 주세요 (예: TSLA, 005930.KS, BRK-B)' }, 400);
   }
-  const holdings = await buildHoldings(env);
-  if (holdings.some((h) => h.ticker === ticker)) {
+  const built = await buildHoldings(env);
+  if (built.list.some((h) => h.ticker === ticker)) {
     return json({ error: `${ticker}는 이미 목록에 있는 종목이에요` }, 409);
   }
   const custom = await getCustom(env);
@@ -1164,14 +1224,9 @@ async function handleTranslate(req, env, url) {
 async function runCron(env) {
   const now = nowSec();
   const stats = await readStats(env);
-  const [custom, radarNames] = await Promise.all([getCustom(env), getRadarNames(env)]);
-  const list = [];
-  const add = (t) => {
-    if (t && !list.includes(t)) list.push(t);
-  };
-  for (const h of BASE_HOLDINGS) add(h.ticker);
-  for (const t of Object.keys(radarNames)) add(t);
-  for (const c of custom) add(c.ticker);
+  // radar.json 자동 동기화 결과(cron 실행 시 만료되었으면 여기서 갱신)
+  const built = await buildHoldings(env);
+  const list = built.list.map((h) => h.ticker);
   if (!list.length) return;
 
   let cursor = 0;
@@ -1187,26 +1242,7 @@ async function runCron(env) {
     tickers.push(list[idx]);
   }
 
-  // 메타 구성 (radar 이름 + custom)
-  const metaMap = new Map();
-  for (const h of BASE_HOLDINGS) metaMap.set(h.ticker, { ...h, custom: false });
-  for (const t of Object.keys(radarNames)) {
-    if (metaMap.has(t)) continue;
-    const nm = radarNames[t] || t;
-    metaMap.set(t, { ticker: t, yf: t, name: nm, ko: nm, cat: '신규·기타', ko_q: `${nm} OR ${t} 주가`, custom: false });
-  }
-  for (const c of custom) {
-    if (metaMap.has(c.ticker)) continue;
-    metaMap.set(c.ticker, {
-      ticker: c.ticker,
-      yf: c.yf || c.ticker,
-      name: c.name || c.ticker,
-      ko: c.ko || c.name || c.ticker,
-      cat: c.cat || '신규·기타',
-      ko_q: c.ko_q || `${c.ko || c.name || c.ticker} OR ${c.ticker} 주가`,
-      custom: true,
-    });
-  }
+  const metaMap = new Map(built.list.map((h) => [h.ticker, h]));
 
   let statsChanged = false;
   const trBudget = { left: CRON_TR_BUDGET };
