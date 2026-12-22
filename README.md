@@ -28,6 +28,7 @@
 - `GET /api/full_article?id=NVDA__abc123` 원문 본문 추출 + 한글 번역 (최대 6문단)
 - `POST /api/tickers` `{ticker,name?,ko?,cat?}` 추가 + 즉시 뉴스 수집·번역
 - `DELETE /api/tickers?ticker=TSLA` 직접 추가한 종목만 삭제
+- `GET|POST /api/translate?q=...` 무료 번역 프록시 (피클 미니앱 `app.py`가 Cloudflare 이그레스로 번역할 때 사용; 최대 5개·재시도 3회)
 
 ## 데이터·수집
 

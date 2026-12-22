@@ -1100,6 +1100,35 @@ async function handleDeleteTicker(req, env, url) {
   return json({ ok: true, ticker });
 }
 
+/* ---------------- 번역 프록시 (미니앱 app.py가 쓰는 무료 번역 통로) ---------------- */
+
+async function handleTranslate(req, env, url) {
+  let texts = [];
+  if (req.method === 'POST') {
+    try {
+      const body = await req.json();
+      if (body && Array.isArray(body.texts)) texts = body.texts.slice(0, 5);
+    } catch (_) {}
+  } else {
+    const q = url.searchParams.get('q');
+    if (q) texts = [q];
+  }
+  texts = texts.map((t) => String(t || '').slice(0, 450)).filter((t) => t.trim());
+  if (!texts.length) return json({ error: 'texts가 필요해요' }, 400);
+  texts = texts.slice(0, 5);
+  // 공유 이그레스 IP라 gtx/MyMemory가 간헐 429 → 최대 3회 재시도 (실패 시 6 subrequest/건)
+  const out = await Promise.all(
+    texts.map(async (t) => {
+      let v = '';
+      for (let k = 0; k < 3 && !v; k++) {
+        v = await translateText(t).catch(() => '');
+      }
+      return v;
+    })
+  );
+  return json({ translations: out });
+}
+
 /* ---------------- Cron ---------------- */
 
 async function runCron(env) {
@@ -1189,6 +1218,7 @@ export default {
       if (url.pathname === '/api/news' && req.method === 'GET') return await handleNews(env, url);
       if (url.pathname === '/api/article' && req.method === 'GET') return await handleArticle(env, url);
       if (url.pathname === '/api/full_article' && req.method === 'GET') return await handleFullArticle(env, url);
+      if (url.pathname === '/api/translate' && (req.method === 'GET' || req.method === 'POST')) return await handleTranslate(req, env, url);
       if (url.pathname === '/api/tickers' && req.method === 'POST') return await handleAddTicker(req, env);
       if (url.pathname === '/api/tickers' && req.method === 'DELETE') return await handleDeleteTicker(req, env, url);
       if (url.pathname === '/api/tickers/delete' && req.method === 'POST') return await handleDeleteTicker(req, env, url);
