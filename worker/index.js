@@ -31,6 +31,7 @@ const CRON_MIN_AGE = 1800; // cron은 30분 지난 종목만 다시 수집
 const CRON_BATCH = 4; // cron 1회에 처리할 종목 수 (무료 외부 subrequest 한도 50 보수적 설계)
 const MAX_ITEMS = 60;
 const MAX_CUSTOM = 60;
+const TICKER_RE = /^[A-Z0-9.^=\-]{1,12}$/;
 // Workers Free: 외부 subrequest 50회/실행 (KV는 별도 한도 1000).
 // 번역은 텍스트당 최대 2회(gtx → MyMemory)라 실행 단위 예산을 두어 불필요한 429를 막는다.
 const WEB_TR_BUDGET = 40; // /api/news · /api/tickers (RSS·radar 몫 4~6 제외)
