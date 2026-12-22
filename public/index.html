@@ -21,7 +21,6 @@
     --border: rgba(20, 24, 32, 0.1);
     --accent: #1d5bd6;
     --accent-soft: rgba(29, 91, 214, 0.1);
-    --star: #d97706;
     --shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
     --sent-bull: #0f7b3f;
     --sent-bull-bg: rgba(15, 123, 63, 0.1);
@@ -41,7 +40,6 @@
       --border: rgba(230, 237, 243, 0.12);
       --accent: #58a6ff;
       --accent-soft: rgba(88, 166, 255, 0.14);
-      --star: #f0a843;
       --shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
       --sent-bull: #4ade80;
       --sent-bull-bg: rgba(74, 222, 128, 0.13);
@@ -229,20 +227,6 @@
     text-overflow: ellipsis;
     min-width: 0;
   }
-  .star-btn {
-    border: none;
-    background: none;
-    padding: 0;
-    min-width: 26px;
-    min-height: 26px;
-    margin: -5px -5px -5px 0;
-    font-size: 0.82rem;
-    line-height: 1;
-    cursor: pointer;
-    color: var(--text-muted);
-    flex: none;
-  }
-  .star-btn.on { color: var(--star); }
   .ko-name {
     font-size: 0.72rem;
     font-weight: 600;
@@ -638,14 +622,6 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.remove("show"), 1900);
 }
 
-function isFav(t) { return localStorage.getItem("alb_fav_" + t) === "1"; }
-function toggleFav(t, e) {
-  e.stopPropagation();
-  if (isFav(t)) localStorage.removeItem("alb_fav_" + t);
-  else localStorage.setItem("alb_fav_" + t, "1");
-  render();
-}
-
 async function loadHoldings() {
   try {
     const res = await fetch(apiUrl("/api/load"));
@@ -942,17 +918,14 @@ function renderGrid() {
       const card = document.createElement("div");
       card.className = "album-card" + (h.custom ? " custom" : "");
       card.onclick = () => openTicker(h.ticker, false);
-      const fav = isFav(h.ticker);
       const countTxt = h.count > 0 ? `${h.count}건` : "—";
       const armed = dm && h.custom && delArmTicker === h.ticker;
       card.innerHTML = `
         <div class="album-top">
           <span class="ticker">${esc(h.ticker)}</span>
-          <span class="card-acts">
-            ${dm && h.custom
-              ? `<button type="button" class="card-del${armed ? " armed" : ""}" aria-label="${esc(h.ticker)} 종목 삭제">${armed ? "삭제?" : "삭제"}</button>`
-              : `<button type="button" class="star-btn ${fav ? "on" : ""}" aria-label="즐겨찾기">${fav ? "★" : "☆"}</button>`}
-          </span>
+          ${dm && h.custom
+            ? `<span class="card-acts"><button type="button" class="card-del${armed ? " armed" : ""}" aria-label="${esc(h.ticker)} 종목 삭제">${armed ? "삭제?" : "삭제"}</button></span>`
+            : ""}
         </div>
         <div class="ko-name">${esc(h.ko)}</div>
         <div class="en-name">${esc(h.name)}</div>
@@ -961,8 +934,6 @@ function renderGrid() {
           <span class="cnt ${h.count > 0 ? "has" : ""}">${countTxt}</span>
         </div>
       `;
-      const starBtn = card.querySelector(".star-btn");
-      if (starBtn) starBtn.onclick = (e) => toggleFav(h.ticker, e);
       const cardDel = card.querySelector(".card-del");
       if (cardDel) cardDel.onclick = (e) => armOrDeleteFromCard(h.ticker, e);
       el.appendChild(card);
