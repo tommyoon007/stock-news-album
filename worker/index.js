@@ -28,10 +28,15 @@ const UA =
 
 const NEWS_TTL = 900; // 15분
 const CRON_MIN_AGE = 1800; // cron은 30분 지난 종목만 다시 수집
-const CRON_BATCH = 4; // cron 1회에 처리할 종목 수 (무료 subrequest 한도 50 보수적 설계)
+const CRON_BATCH = 4; // cron 1회에 처리할 종목 수 (무료 외부 subrequest 한도 50 보수적 설계)
 const MAX_ITEMS = 60;
 const MAX_CUSTOM = 60;
-const TICKER_RE = /^[A-Z0-9.^=\-]{1,12}$/;
+// Workers Free: 외부 subrequest 50회/실행 (KV는 별도 한도 1000).
+// 번역은 텍스트당 최대 2회(gtx → MyMemory)라 실행 단위 예산을 두어 불필요한 429를 막는다.
+const WEB_TR_BUDGET = 40; // /api/news · /api/tickers (RSS·radar 몫 4~6 제외)
+const CRON_TR_BUDGET = 30; // cron 1회(4종목)가 공유하는 번역 예산 (RSS 최대 16 + radar 1 제외)
+const MAX_TR_NEW = 30; // 1회 수집에서 새로 번역할 기사 상한
+const TR_CONCURRENCY = 5; // 동시 번역 5건 안팎
 
 const BASE_HOLDINGS = [
   {
@@ -450,34 +455,52 @@ async function translateViaMyMemory(text) {
   return htmlUnescape(t).trim();
 }
 
-async function translateText(text) {
+async function translateText(text, budget = null) {
   const clean = String(text || '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!clean) return '';
   const s = clean.length > 450 ? clean.slice(0, 447) + '...' : clean;
+  const take = () => {
+    if (!budget) return true;
+    if (budget.left <= 0) return false;
+    budget.left -= 1;
+    return true;
+  };
   try {
-    const g = await translateViaGtx(s);
-    if (g) return g;
+    if (take()) {
+      const g = await translateViaGtx(s);
+      if (g) return g;
+    }
   } catch (_) {}
   try {
-    const m = await translateViaMyMemory(s);
-    if (m) return m;
+    if (take()) {
+      const m = await translateViaMyMemory(s);
+      if (m) return m;
+    }
   } catch (_) {}
   return '';
 }
 
-async function translateMany(texts, max = 8) {
+/**
+ * 여러 텍스트를 동시 concurrency건 안팎으로 병렬 번역한다.
+ * - 무료 gtx/MyMemory(공유 이그레스 IP)의 429를 피하려고 제한된 동시성 풀로 처리
+ *   (기존 4건씩 순차 청크 → 대기 시간이 청크 수만큼 쌓이던 것을 한 풀로 단축)
+ * - budget({left})을 넘기면 실행 전체 외부 subrequest 예산 안에서만 시도한다
+ */
+async function translateMany(texts, max = 8, concurrency = TR_CONCURRENCY, budget = null) {
   const list = texts.slice(0, max);
   const out = new Array(list.length).fill('');
-  const CH = 4;
-  for (let i = 0; i < list.length; i += CH) {
-    const chunk = list.slice(i, i + CH);
-    const res = await Promise.all(chunk.map((t) => translateText(t).catch(() => '')));
-    res.forEach((v, j) => {
-      out[i + j] = v;
-    });
-  }
+  if (!list.length) return out;
+  let next = 0;
+  const run = async () => {
+    while (next < list.length) {
+      const i = next++;
+      out[i] = await translateText(list[i], budget).catch(() => '');
+    }
+  };
+  const workers = Math.max(1, Math.min(concurrency, list.length));
+  await Promise.all(Array.from({ length: workers }, () => run()));
   return out;
 }
 
@@ -775,14 +798,17 @@ async function refreshTicker(env, meta, opts = {}) {
   merged.sort((a, b) => b.published_ts - a.published_ts);
   const capped = merged.slice(0, MAX_ITEMS);
 
+  const trBudget = opts.budget || { left: WEB_TR_BUDGET };
   const needTr = capped
     .filter((it) => !it.title_ko && /[A-Za-z]{4,}/.test(it.title) && !/[가-힣]/.test(it.title))
-    .slice(0, 15);
+    .slice(0, MAX_TR_NEW);
   let trChanged = false;
   if (needTr.length) {
     const tr = await translateMany(
       needTr.map((it) => it.title),
-      15
+      MAX_TR_NEW,
+      TR_CONCURRENCY,
+      trBudget
     );
     tr.forEach((v, i) => {
       if (v) {
@@ -879,17 +905,20 @@ async function handleArticle(env, url) {
   let title_ko = it.title_ko || '';
   let summary_ko = it.summary_ko || '';
   let changed = false;
-  if (!title_ko && /[A-Za-z]{4,}/.test(it.title)) {
-    const t = await translateText(it.title);
-    if (t) {
-      title_ko = t;
+  const wantTitle = !title_ko && /[A-Za-z]{4,}/.test(it.title);
+  const wantSummary = !summary_ko && !!it.summary;
+  if (wantTitle || wantSummary) {
+    // 제목·요약을 순차 대기하지 않고 동시에 번역 (동시 gtx 호출 2건)
+    const [tTitle, tSummary] = await Promise.all([
+      wantTitle ? translateText(it.title).catch(() => '') : Promise.resolve(''),
+      wantSummary ? translateText(it.summary).catch(() => '') : Promise.resolve(''),
+    ]);
+    if (tTitle) {
+      title_ko = tTitle;
       changed = true;
     }
-  }
-  if (!summary_ko && it.summary) {
-    const t = await translateText(it.summary);
-    if (t) {
-      summary_ko = t;
+    if (tSummary) {
+      summary_ko = tSummary;
       changed = true;
     }
   }
@@ -978,7 +1007,7 @@ async function handleFullArticle(env, url) {
   if (/[가-힣]{5,}/.test(paras[0])) {
     full_ko = paras.join('\n\n');
   } else {
-    const tr = await translateMany(paras.slice(0, 6), 6);
+    const tr = await translateMany(paras.slice(0, 6), 6, 6);
     full_ko = paras
       .slice(0, 6)
       .map((p, i) => tr[i] || p)
@@ -1179,13 +1208,14 @@ async function runCron(env) {
   }
 
   let statsChanged = false;
+  const trBudget = { left: CRON_TR_BUDGET };
   for (const t of tickers) {
     const meta = metaMap.get(t);
     if (!meta) continue;
     const st = stats[t] || {};
     if (st.updated_ts && now - st.updated_ts < CRON_MIN_AGE) continue;
     try {
-      await refreshTicker(env, meta, { stats });
+      await refreshTicker(env, meta, { stats, budget: trBudget });
       statsChanged = true;
     } catch (e) {
       // 한 종목 실패가 다음 종목을 막지 않게

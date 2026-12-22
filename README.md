@@ -11,7 +11,7 @@
 
 | 경로 | 역할 |
 | --- | --- |
-| `public/index.html` | Cloudflare Pages 정적 프론트 (콤팩트 종목 그리드 · 상세 뉴스 · 추가/삭제 UI) |
+| `public/index.html` | Cloudflare Pages 정적 프론트 (검색 바로 시작 · 보유 종목/관심 종목 섹션 분리 · 카드에서 두 번 눌러 삭제 · URL 해시 `#ticker=` 상태 유지 · 당겨서 새로고침) |
 | `public/manifest.json`, `public/favicon.ico`, `public/icons/` | PWA 매니페스트(192·512 `any maskable`) · favicon · apple-touch-icon · 안드로이드 둥근 마스킹 안전권(66~70%) 안에 심볼을 그린 아이콘(실측 최대 반경 63.3%) |
 | `worker/index.js` | Cloudflare Worker API · Cron 수집 (KV 바인딩 `ALBUM`) |
 | `worker/wrangler.toml` | Worker 설정 참고본 (실제 배포는 스크립트 사용) |
@@ -33,7 +33,8 @@
 ## 데이터·수집
 
 - 뉴스 소스: Yahoo Finance RSS, Seeking Alpha RSS, Google News RSS(영문/한글) — 기존 미니앱 `app.py`와 동일한 무료 소스
-- 번역: Google 번역 `gtx` 엔드포인트(무료) → 실패 시 MyMemory(무료) 대체
+- 번역: Google 번역 `gtx` 엔드포인트(무료) → 실패 시 MyMemory(무료) 대체. 제목 번역은 1회 수집에서 최대 30건, 동시 5건 안팎의 병렬 풀로 처리(`translateMany`)하고, Workers Free 외부 subrequest 50건/실행 한도를 넘지 않도록 실행 단위 번역 예산(`WEB_TR_BUDGET`·`CRON_TR_BUDGET`)을 둡니다.
+- 이미 `title_ko`가 있는 기사는 다시 번역하지 않고 KV에서 그대로 반환합니다. (15분 캐시가 신선하면 뉴스 수집 자체를 건너뜀)
 - 호재·악재·중립 배지: 기존 `app.py` 규칙(영어·한국어 가중치 + 부정어 반전) 이식
 - 저장(Cloudflare KV `stock-news-album`):
   - `cfg:custom` 사용자 추가 종목 목록

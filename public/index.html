@@ -62,6 +62,7 @@
     font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: contain;
   }
 
   .wrap {
@@ -159,7 +160,6 @@
   }
   input[type="search"]:focus { border-color: var(--accent); }
 
-  .chips { display: flex; flex-wrap: wrap; gap: 5px; padding-bottom: 2px; }
   .chip {
     border: 1px solid var(--border);
     background: var(--surface);
@@ -266,6 +266,71 @@
   }
   .cnt { white-space: nowrap; font-family: 'JetBrains Mono', monospace; }
   .cnt.has { color: var(--accent); font-weight: 600; }
+
+  .grid-section { min-width: 0; }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 2px 2px 6px;
+    flex-wrap: wrap;
+  }
+  .section-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+  }
+  .section-count {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+  .section-sub { font-size: 0.7rem; color: var(--text-muted); }
+  .grid-divider {
+    border-top: 1px dashed var(--border);
+    margin: 14px 0 12px;
+  }
+  .empty-line {
+    grid-column: 1 / -1;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    background: var(--surface);
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .card-acts { display: inline-flex; align-items: center; gap: 1px; flex: none; }
+  .album-card.custom .star-btn { margin-right: 0; }
+  .del-mini {
+    border: none;
+    background: none;
+    padding: 0;
+    min-width: 26px;
+    min-height: 26px;
+    margin: -5px -6px -5px 0;
+    font-size: 0.95rem;
+    line-height: 1;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    color: var(--text-muted);
+    flex: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .del-mini:active { color: var(--danger); }
+  .del-mini.armed {
+    background: var(--danger);
+    color: #fff;
+    border-radius: 6px;
+    font-size: 0.6rem;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
 
   .detail-head {
     display: flex;
@@ -414,12 +479,76 @@
     border: 1px solid var(--accent);
   }
   .inline-ask { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  .ptr {
+    position: fixed;
+    top: calc(8px + env(safe-area-inset-top));
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 60;
+    opacity: 0;
+    transform: translateY(calc(-64px + var(--pull, 0px)));
+    transition: transform 0.2s ease, opacity 0.2s ease;
+  }
+  .ptr.visible { opacity: 1; }
+  .ptr.dragging { transition: none; }
+  .ptr.refreshing { opacity: 1; transform: translateY(0); }
+  .ptr-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    border-radius: 999px;
+    padding: 6px 13px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .ptr-spin {
+    display: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+  }
+  .ptr.refreshing .ptr-spin { display: inline-block; animation: ptrspin 0.7s linear infinite; }
+  @keyframes ptrspin { to { transform: rotate(360deg); } }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    transform: translate(-50%, 12px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    background: var(--text);
+    color: var(--bg);
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    box-shadow: var(--shadow);
+    max-width: calc(100vw - 32px);
+    white-space: nowrap;
+    z-index: 70;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div id="view"><div class="status-msg">불러오는 중...</div></div>
 </div>
+<div id="ptr" class="ptr" aria-hidden="true"><div class="ptr-pill"><span class="ptr-spin"></span><span id="ptrText">당겨서 새로고침</span></div></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script>
 const API_BASE = "https://stock-news-album-api.tommyoon007.workers.dev";
@@ -428,7 +557,6 @@ const EMPTY_SUMMARY_MSG = "언론사 요약이 비어 있어요. 아래 원문 �
 const SHOW_ASK = false;
 
 let holdings = [];
-let activeCat = "전체";
 let query = "";
 let selectedTicker = null;
 let detailState = { loading: false, news: [], info: null, error: null };
@@ -444,6 +572,14 @@ let addMsg = "";
 let delArmed = false;
 let loadError = null;
 let loaded = false;
+let delArmTicker = null;
+let delArmTimer = null;
+let toastTimer = null;
+let ptrBusy = false;
+let ptrStartY = null;
+let ptrPulling = false;
+let ptrDist = 0;
+const PTR_THRESHOLD = 68;
 
 const SENT_LABEL = { bull: "🟢 호재", bear: "🔴 악재", neutral: "⚪ 중립" };
 const CATS = ["신규·기타", "코인·크립토", "AI·반도체", "빅테크", "AI·소프트웨어", "미디어·소비", "금융·배당", "헬스케어", "에너지·원자력", "로봇·소재"];
@@ -455,6 +591,34 @@ function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 function apiUrl(path) { return API_BASE === "." ? path.replace(/^\//, "") : API_BASE + path; }
+
+function setUrlTicker(ticker) {
+  try {
+    history.replaceState(null, "", location.pathname + location.search + "#ticker=" + encodeURIComponent(ticker));
+  } catch (_) {}
+}
+function clearUrlTicker() {
+  try {
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  } catch (_) {}
+}
+function tickerFromUrl() {
+  try {
+    const m = /(?:^#|&)ticker=([^&]+)/i.exec(location.hash || "");
+    if (m) return decodeURIComponent(m[1]).toUpperCase();
+    const qp = new URLSearchParams(location.search).get("ticker");
+    if (qp) return qp.toUpperCase();
+  } catch (_) {}
+  return null;
+}
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 1900);
+}
 
 function isFav(t) { return localStorage.getItem("alb_fav_" + t) === "1"; }
 function toggleFav(t, e) {
@@ -483,9 +647,11 @@ async function loadHoldings() {
 async function openTicker(ticker, refresh = false) {
   if (ticker !== selectedTicker) { sentFilter = "all"; delArmed = false; }
   selectedTicker = ticker;
+  setUrlTicker(ticker);
   expandedId = null;
   detailState = { loading: true, news: [], info: holdings.find(h => h.ticker === ticker), error: null };
   render();
+  let ok = true;
   try {
     const res = await fetch(apiUrl(`/api/news?ticker=${encodeURIComponent(ticker)}${refresh ? "&refresh=1" : ""}`));
     const data = await res.json();
@@ -497,9 +663,11 @@ async function openTicker(ticker, refresh = false) {
       if (data.news[0]) holdings[idx].latest_date = data.news[0].date_kst;
     }
   } catch (err) {
+    ok = false;
     detailState = { loading: false, news: [], info: detailState.info, error: String(err) };
   }
   render();
+  return ok;
 }
 
 async function toggleArticle(item) {
@@ -573,7 +741,6 @@ async function submitAddTicker() {
     addBusy = false;
     addPanelOpen = false;
     addMsg = "";
-    activeCat = "전체";
     query = "";
     await loadHoldings();
     if (!holdings.some(h => h.ticker === data.ticker)) {
@@ -583,6 +750,7 @@ async function submitAddTicker() {
       }));
     }
     selectedTicker = data.ticker;
+    setUrlTicker(data.ticker);
     sentFilter = "all";
     expandedId = null;
     detailState = { loading: false, news: data.news || [], info: data.info, error: data.fetch_error };
@@ -596,24 +764,52 @@ async function submitAddTicker() {
   }
 }
 
-async function deleteTicker(ticker) {
-  if (!delArmed) { delArmed = true; render(); return; }
+async function performDeleteTicker(ticker) {
   delArmed = false;
   render();
   try {
     const res = await fetch(apiUrl(`/api/tickers?ticker=${encodeURIComponent(ticker)}`), { method: "DELETE" });
     const data = await res.json();
-    if (!res.ok || data.error) { loadError = data.error || "삭제하지 못했어요"; selectedTicker = null; render(); return; }
+    if (!res.ok || data.error) {
+      loadError = data.error || "삭제하지 못했어요";
+      if (selectedTicker === ticker) { selectedTicker = null; clearUrlTicker(); }
+      render();
+      return;
+    }
+    loadError = null;
     holdings = holdings.filter(h => h.ticker !== ticker);
     await loadHoldings();
     holdings = holdings.filter(h => h.ticker !== ticker);
-    selectedTicker = null;
+    if (selectedTicker === ticker) { selectedTicker = null; clearUrlTicker(); }
+    showToast(`${ticker} 삭제했어요`);
     render();
   } catch (err) {
     loadError = String(err);
-    selectedTicker = null;
+    if (selectedTicker === ticker) { selectedTicker = null; clearUrlTicker(); }
     render();
   }
+}
+
+function deleteTicker(ticker) {
+  if (!delArmed) { delArmed = true; render(); return; }
+  performDeleteTicker(ticker);
+}
+
+function armOrDeleteFromCard(ticker, e) {
+  if (e) e.stopPropagation();
+  if (delArmTicker !== ticker) {
+    delArmTicker = ticker;
+    clearTimeout(delArmTimer);
+    delArmTimer = setTimeout(() => {
+      if (delArmTicker === ticker) { delArmTicker = null; render(); }
+    }, 3500);
+    render();
+    return;
+  }
+  clearTimeout(delArmTimer);
+  delArmTimer = null;
+  delArmTicker = null;
+  performDeleteTicker(ticker);
 }
 
 function renderAddPanel() {
@@ -638,34 +834,53 @@ function renderGrid() {
     document.getElementById("view").innerHTML = `<div class="status-msg">뉴스 앨범을 불러오는 중...</div>`;
     return;
   }
-  const cats = ["전체", "⭐ 관심", ...Array.from(new Set(holdings.map(h => h.cat)))];
-  let list = holdings.slice();
-  if (activeCat === "⭐ 관심") list = list.filter(h => isFav(h.ticker));
-  else if (activeCat !== "전체") list = list.filter(h => h.cat === activeCat);
   const q = query.trim().toLowerCase();
-  if (q) {
-    list = list.filter(h =>
-      h.ticker.toLowerCase().includes(q) ||
-      (h.name || "").toLowerCase().includes(q) ||
-      (h.ko || "").toLowerCase().includes(q)
-    );
-  }
-  const customCount = holdings.filter(h => h.custom).length;
+  const matches = (h) => !q ||
+    h.ticker.toLowerCase().includes(q) ||
+    (h.name || "").toLowerCase().includes(q) ||
+    (h.ko || "").toLowerCase().includes(q);
+  const favFirst = (list) => list.slice().sort((a, b) => (isFav(b.ticker) ? 1 : 0) - (isFav(a.ticker) ? 1 : 0));
+  const allBase = holdings.filter(h => !h.custom);
+  const allCustom = holdings.filter(h => h.custom);
+  const baseShown = favFirst(allBase.filter(matches));
+  const customShown = favFirst(allCustom.filter(matches));
+  const totalShown = baseShown.length + customShown.length;
+  const showBase = !q || baseShown.length > 0;
+  const showCustom = !q || customShown.length > 0;
+
   const view = document.getElementById("view");
   view.innerHTML = `
     <header>
       <div class="title-row">
         <h1>🗂️ 종목 뉴스_앨범</h1>
         <div class="head-actions">
-          <div class="stats">${holdings.length}종목${customCount ? ` · 추가 ${customCount}` : ""}</div>
+          <div class="stats">${holdings.length}종목${allCustom.length ? ` · 관심 ${allCustom.length}` : ""}</div>
           <button type="button" class="add-toggle" id="addToggle">${addPanelOpen ? "✕ 닫기" : "＋ 종목 추가"}</button>
         </div>
       </div>
       ${renderAddPanel()}
       <input type="search" id="qInput" placeholder="티커 또는 종목명 검색 (예: MSTR, 엔비디아, XRPN)..." value="${esc(query)}" />
-      <div class="chips" id="chips"></div>
     </header>
-    <main class="album-grid" id="grid"></main>
+    ${loadError ? `<div class="status-msg">${esc(loadError)}</div>` : ""}
+    ${!loadError && !holdings.length ? `<div class="status-msg">아직 종목이 없어요. ＋ 종목 추가로 추가해 보세요.</div>` : ""}
+    ${!loadError && holdings.length && q && !totalShown ? `<div class="status-msg">해당하는 종목이 없어요.</div>` : ""}
+    ${!loadError && holdings.length && showBase ? `
+    <section class="grid-section" id="secHold">
+      <div class="section-head">
+        <span class="section-title">보유 종목 <span class="section-count">(${allBase.length})</span></span>
+        ${q ? `<span class="section-sub">검색 ${baseShown.length}건</span>` : ""}
+      </div>
+      <div class="album-grid" id="gridHold"></div>
+    </section>` : ""}
+    ${!loadError && holdings.length && showBase && showCustom ? `<div class="grid-divider" role="separator" aria-hidden="true"></div>` : ""}
+    ${!loadError && holdings.length && showCustom ? `
+    <section class="grid-section" id="secCustom">
+      <div class="section-head">
+        <span class="section-title">관심 종목 <span class="section-count">(${allCustom.length})</span></span>
+        ${q ? `<span class="section-sub">검색 ${customShown.length}건</span>` : ""}
+      </div>
+      <div class="album-grid" id="gridCustom"></div>
+    </section>` : ""}
   `;
   document.getElementById("addToggle").onclick = () => { addPanelOpen = !addPanelOpen; addMsg = ""; render(); };
   if (addPanelOpen) {
@@ -682,46 +897,48 @@ function renderGrid() {
   input.addEventListener("input", e => { query = e.target.value; render(); });
   if (q) { input.focus(); try { input.setSelectionRange(q.length, q.length); } catch (_) {} }
 
-  const chips = document.getElementById("chips");
-  cats.forEach(c => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "chip" + (activeCat === c ? " active" : "");
-    b.textContent = c;
-    b.onclick = () => { activeCat = c; render(); };
-    chips.appendChild(b);
-  });
-
-  const grid = document.getElementById("grid");
-  if (loadError) {
-    grid.innerHTML = `<div class="status-msg" style="grid-column:1/-1">${esc(loadError)}</div>`;
-    return;
-  }
-  if (!list.length) {
-    grid.innerHTML = `<div class="status-msg" style="grid-column:1/-1">${holdings.length ? "해당하는 종목이 없어요." : "아직 종목이 없어요. ＋ 종목 추가로 추가해 보세요."}</div>`;
-    return;
-  }
-  list.forEach(h => {
-    const card = document.createElement("div");
-    card.className = "album-card" + (h.custom ? " custom" : "");
-    card.onclick = () => openTicker(h.ticker, false);
-    const fav = isFav(h.ticker);
-    const countTxt = h.count > 0 ? `${h.count}건` : "—";
-    card.innerHTML = `
-      <div class="album-top">
-        <span class="ticker">${esc(h.ticker)}</span>
-        <button type="button" class="star-btn ${fav ? "on" : ""}" aria-label="즐겨찾기">${fav ? "★" : "☆"}</button>
-      </div>
-      <div class="ko-name">${esc(h.ko)}</div>
-      <div class="en-name">${esc(h.name)}</div>
-      <div class="album-foot">
-        <span class="cat-tag">${esc(h.cat)}</span>
-        <span class="cnt ${h.count > 0 ? "has" : ""}">${countTxt}</span>
-      </div>
-    `;
-    card.querySelector(".star-btn").onclick = (e) => toggleFav(h.ticker, e);
-    grid.appendChild(card);
-  });
+  const fillGrid = (el, list, isCustom) => {
+    if (!list.length) {
+      const d = document.createElement("div");
+      d.className = "empty-line";
+      d.textContent = isCustom
+        ? "아직 추가한 종목이 없어요. 위의 ＋ 종목 추가로 관심 종목을 더할 수 있어요."
+        : "표시할 종목이 없어요.";
+      el.appendChild(d);
+      return;
+    }
+    list.forEach(h => {
+      const card = document.createElement("div");
+      card.className = "album-card" + (h.custom ? " custom" : "");
+      card.onclick = () => openTicker(h.ticker, false);
+      const fav = isFav(h.ticker);
+      const countTxt = h.count > 0 ? `${h.count}건` : "—";
+      const armed = h.custom && delArmTicker === h.ticker;
+      card.innerHTML = `
+        <div class="album-top">
+          <span class="ticker">${esc(h.ticker)}</span>
+          <span class="card-acts">
+            <button type="button" class="star-btn ${fav ? "on" : ""}" aria-label="즐겨찾기">${fav ? "★" : "☆"}</button>
+            ${h.custom ? `<button type="button" class="del-mini${armed ? " armed" : ""}" aria-label="${esc(h.ticker)} 종목 삭제">${armed ? "삭제?" : "×"}</button>` : ""}
+          </span>
+        </div>
+        <div class="ko-name">${esc(h.ko)}</div>
+        <div class="en-name">${esc(h.name)}</div>
+        <div class="album-foot">
+          <span class="cat-tag">${esc(h.cat)}</span>
+          <span class="cnt ${h.count > 0 ? "has" : ""}">${countTxt}</span>
+        </div>
+      `;
+      card.querySelector(".star-btn").onclick = (e) => toggleFav(h.ticker, e);
+      const delMini = card.querySelector(".del-mini");
+      if (delMini) delMini.onclick = (e) => armOrDeleteFromCard(h.ticker, e);
+      el.appendChild(card);
+    });
+  };
+  const holdEl = document.getElementById("gridHold");
+  if (holdEl) fillGrid(holdEl, baseShown, false);
+  const customEl = document.getElementById("gridCustom");
+  if (customEl) fillGrid(customEl, customShown, true);
 }
 
 function renderDetail() {
@@ -745,7 +962,18 @@ function renderDetail() {
     <div id="newsArea"></div>
   `;
 
-  document.getElementById("backBtn").onclick = () => { selectedTicker = null; delArmed = false; render(); };
+  document.getElementById("backBtn").onclick = () => {
+    const from = holdings.find(h => h.ticker === selectedTicker) || detailState.info || {};
+    const wasCustom = !!from.custom;
+    selectedTicker = null;
+    delArmed = false;
+    clearUrlTicker();
+    render();
+    if (wasCustom && !query.trim()) {
+      const sec = document.getElementById("secCustom");
+      if (sec) setTimeout(() => { try { sec.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (_) {} }, 60);
+    }
+  };
   document.getElementById("refBtn").onclick = () => { if (!detailState.loading) openTicker(selectedTicker, true); };
   const delBtn = document.getElementById("delBtn");
   if (delBtn) delBtn.onclick = () => deleteTicker(selectedTicker);
@@ -872,9 +1100,101 @@ function render() {
   else renderGrid();
 }
 
+/* ---------- 당겨서 새로고침 (Pull-to-Refresh) ---------- */
+function pageAtTop() {
+  const doc = document.documentElement;
+  return (window.scrollY || doc.scrollTop || document.body.scrollTop || 0) <= 0;
+}
+function resetPtr() {
+  ptrPulling = false;
+  ptrDist = 0;
+  const el = document.getElementById("ptr");
+  const txt = document.getElementById("ptrText");
+  if (el) {
+    el.classList.remove("visible", "dragging");
+    el.style.removeProperty("--pull");
+  }
+  if (txt && !ptrBusy) txt.textContent = "당겨서 새로고침";
+}
+function onPtrStart(e) {
+  if (ptrBusy || e.touches.length !== 1 || !pageAtTop()) { ptrStartY = null; return; }
+  ptrStartY = e.touches[0].clientY;
+  ptrPulling = false;
+  ptrDist = 0;
+}
+function onPtrMove(e) {
+  if (ptrStartY == null) return;
+  if (!pageAtTop()) { ptrStartY = null; resetPtr(); return; }
+  const dy = e.touches[0].clientY - ptrStartY;
+  if (dy <= 0) {
+    if (ptrPulling) resetPtr();
+    return;
+  }
+  if (e.cancelable) e.preventDefault();
+  ptrPulling = true;
+  ptrDist = Math.min(104, dy * 0.7);
+  const el = document.getElementById("ptr");
+  const txt = document.getElementById("ptrText");
+  if (el) {
+    el.classList.add("visible", "dragging");
+    el.style.setProperty("--pull", Math.min(ptrDist, 64) + "px");
+  }
+  if (txt) txt.textContent = ptrDist >= PTR_THRESHOLD ? "놓으면 새로고침" : "당겨서 새로고침";
+}
+function onPtrEnd() {
+  if (ptrStartY == null) return;
+  const fire = ptrPulling && ptrDist >= PTR_THRESHOLD && !ptrBusy;
+  ptrStartY = null;
+  if (fire) runPullRefresh();
+  else resetPtr();
+}
+async function runPullRefresh() {
+  if (ptrBusy) return;
+  ptrBusy = true;
+  const el = document.getElementById("ptr");
+  const txt = document.getElementById("ptrText");
+  if (el) {
+    el.classList.remove("dragging");
+    el.classList.add("visible", "refreshing");
+    el.style.removeProperty("--pull");
+  }
+  const inDetail = !!selectedTicker;
+  if (txt) txt.textContent = inDetail ? "최신 뉴스 불러오는 중…" : "목록 새로고침 중…";
+  const t0 = Date.now();
+  let ok = true;
+  try {
+    if (inDetail) {
+      ok = await openTicker(selectedTicker, true);
+    } else {
+      await loadHoldings();
+      ok = !loadError;
+      render();
+    }
+  } catch (_) {
+    ok = false;
+  }
+  if (txt) txt.textContent = ok ? (inDetail ? "최신 뉴스 갱신 완료" : "목록 갱신 완료") : "갱신하지 못했어요";
+  const minShow = Math.max(0, 450 - (Date.now() - t0));
+  if (minShow) await new Promise(r => setTimeout(r, minShow));
+  await new Promise(r => setTimeout(r, 900));
+  if (el) el.classList.remove("refreshing", "visible");
+  if (txt) txt.textContent = "당겨서 새로고침";
+  ptrBusy = false;
+}
+document.addEventListener("touchstart", onPtrStart, { passive: true });
+document.addEventListener("touchmove", onPtrMove, { passive: false });
+document.addEventListener("touchend", onPtrEnd, { passive: true });
+document.addEventListener("touchcancel", () => { ptrStartY = null; if (!ptrBusy) resetPtr(); }, { passive: true });
+
 (async function init() {
   render();
   await loadHoldings();
+  const urlTicker = tickerFromUrl();
+  if (urlTicker && holdings.some(h => h.ticker === urlTicker)) {
+    await openTicker(urlTicker, true);
+    return;
+  }
+  if (urlTicker) clearUrlTicker();
   render();
 })();
 </script>
