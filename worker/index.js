@@ -922,6 +922,12 @@ function normTitle(t) {
     .slice(0, 50);
 }
 
+// 기사 동일성 키: 링크 + 제목. Seeking Alpha 뉴스 모음 기사는 여러 건이 같은 링크를
+// 주므로 링크만으로 합치면 서로 다른 기사의 title_ko가 섞인다.
+function newsItemKey(it) {
+  return String(it.link || '') + '|' + normTitle(it.title);
+}
+
 /**
  * 종목 하나의 뉴스를 수집·번역·병합해 KV에 저장.
  * opts.stats 를 넘기면 공유 stats 객체를 갱신만 하고(쓰기는 호출자가), 없으면 읽어서 갱신 후 바로 씀.
@@ -934,8 +940,31 @@ async function refreshTicker(env, meta, opts = {}) {
   const key = 'news:' + ticker;
 
   const existingDoc = await kv(env).get(key, 'json');
-  const existing = (existingDoc && existingDoc.items) || [];
-  const byLink = new Map(existing.map((it) => [it.link, it]));
+  const existingRaw = (existingDoc && existingDoc.items) || [];
+  // 예전 링크 기준 병합 버그로 id가 겹치거나 같은 링크에 제목이 다른 항목이 있으면
+  // 제목까지 포함한 새 id로 다시 발급하고 번역을 비워 다음 묶음 번역에서 채운다.
+  const idCount = new Map();
+  const linkTitles = new Map();
+  for (const it of existingRaw) {
+    idCount.set(it.id, (idCount.get(it.id) || 0) + 1);
+    if (!linkTitles.has(it.link)) linkTitles.set(it.link, new Set());
+    linkTitles.get(it.link).add(normTitle(it.title));
+  }
+  let healedChanged = false;
+  const existing = existingRaw.map((it) => {
+    const newId = ticker + '__' + hashId(newsItemKey(it));
+    const sharedTitleLink = (linkTitles.get(it.link) || new Set()).size > 1;
+    const collided = (idCount.get(it.id) || 0) > 1 || sharedTitleLink;
+    if (!collided || it.id === newId) return it;
+    healedChanged = true;
+    return {
+      ...it,
+      id: newId,
+      title_ko: '',
+      summary_ko: '',
+    };
+  });
+  const byKey = new Map(existing.map((it) => [newsItemKey(it), it]));
 
   let fetch_error = null;
   let usItems = [];
@@ -976,7 +1005,8 @@ async function refreshTicker(env, meta, opts = {}) {
 
   const fresh = [];
   for (const it of dedup) {
-    const ex = byLink.get(it.link);
+    const k = newsItemKey(it);
+    const ex = byKey.get(k);
     if (ex) {
       fresh.push({
         ...ex,
@@ -986,7 +1016,7 @@ async function refreshTicker(env, meta, opts = {}) {
       });
     } else {
       fresh.push({
-        id: ticker + '__' + hashId(it.link),
+        id: ticker + '__' + hashId(k),
         title: it.title,
         title_ko: '',
         summary: it.summary || '',
@@ -1000,11 +1030,12 @@ async function refreshTicker(env, meta, opts = {}) {
     }
   }
   for (const it of koFallback) {
-    const ex = byLink.get(it.link);
+    const k = newsItemKey(it);
+    const ex = byKey.get(k);
     if (ex) continue;
     if (seenT.has(normTitle(it.title))) continue;
     fresh.push({
-      id: ticker + '__' + hashId(it.link),
+      id: ticker + '__' + hashId(k),
       title: it.title,
       title_ko: it.title,
       summary: '',
@@ -1017,8 +1048,15 @@ async function refreshTicker(env, meta, opts = {}) {
     });
   }
 
-  const freshLinks = new Set(fresh.map((x) => x.link));
-  const merged = fresh.concat(existing.filter((x) => !freshLinks.has(x.link)));
+  // 링크+제목 키로 중복을 막는다(신규 항목 우선).
+  const seenKeys = new Set();
+  const merged = [];
+  for (const x of fresh.concat(existing)) {
+    const k = newsItemKey(x);
+    if (seenKeys.has(k)) continue;
+    seenKeys.add(k);
+    merged.push(x);
+  }
   merged.sort((a, b) => b.published_ts - a.published_ts);
   const capped = merged.slice(0, MAX_ITEMS);
 
@@ -1046,9 +1084,14 @@ async function refreshTicker(env, meta, opts = {}) {
     it.sentiment = classifySentiment(it.title, it.title_ko || '', it.summary || '', it.summary_ko || '');
   }
 
-  const newCount = capped.filter((it) => !byLink.has(it.link)).length;
+  const newCount = capped.filter((it) => !byKey.has(newsItemKey(it))).length;
   const needWrite =
-    newCount > 0 || !existingDoc || capped.length !== existing.length || trChanged || !!opts.forceWrite;
+    newCount > 0 ||
+    healedChanged ||
+    !existingDoc ||
+    capped.length !== existing.length ||
+    trChanged ||
+    !!opts.forceWrite;
   if (needWrite) {
     await kv(env).put(key, JSON.stringify({ items: capped, updated_ts: now, source_updated: now }));
   }
