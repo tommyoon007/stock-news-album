@@ -12,7 +12,8 @@
  * 저장: Workers KV 바인딩 ALBUM (종목 목록·뉴스·번역 캐시)
  * 정기 수집: Cron Trigger — 20분마다 4개 종목씩 순환(종목당 약 3시간 주기)으로 최신 뉴스 누적
  * 데이터 출처: Google News RSS(영문/한글), Yahoo Finance RSS, Seeking Alpha RSS, Yahoo chart(종목명)
- * 번역: Google 번역 gtx 엔드포인트(무료, 비공식) → 실패 시 MyMemory(무료) 대체
+ * 번역: 묶음 번역(8~12건/요청) — Google 웹 번역 translate-pa(배열) → gtx 묶음(줄 수 대조)
+ *       → 빠진 항목만 개별 폴백(gtx → translate-pa → MyMemory)
  * 유료 API·키 없음. 모든 시각 표시는 KST.
  */
 
@@ -33,11 +34,22 @@ const MAX_ITEMS = 60;
 const MAX_CUSTOM = 60;
 const TICKER_RE = /^[A-Z0-9.^=\-]{1,12}$/;
 // Workers Free: 외부 subrequest 50회/실행 (KV는 별도 한도 1000).
-// 번역은 텍스트당 최대 2회(gtx → MyMemory)라 실행 단위 예산을 두어 불필요한 429를 막는다.
+// 번역은 묶음 1회 요청이 여러 건을 처리하므로 예산이 남는다(폴백 시에만 건당 소모).
+// 실행 단위 예산으로 외부 subrequest 50/실행 한도를 넘지 않게 막는다.
 const WEB_TR_BUDGET = 40; // /api/news · /api/tickers (RSS·radar 몫 4~6 제외)
 const CRON_TR_BUDGET = 30; // cron 1회(4종목)가 공유하는 번역 예산 (RSS 최대 16 + radar 1 제외)
 const MAX_TR_NEW = 30; // 1회 수집에서 새로 번역할 기사 상한
-const TR_CONCURRENCY = 5; // 동시 번역 5건 안팎
+const TR_CONCURRENCY = 5; // 개별 번역 폴백 동시 5건 안팎 (묶음 번역이 우선)
+// 묶음 번역: 제목 8~12건 / 약 2,400자 단위를 1~3회 요청에 통째로 번역
+const TR_BATCH_MAX_ITEMS = 12;
+const TR_BATCH_MAX_CHARS = 2400;
+const TR_TIMEOUT = 3500; // 번역 요청 1회 타임아웃 (느린 1건이 전체를 붙잡지 않게)
+const TR_PA_URL = 'https://translate-pa.googleapis.com/v1/translateHtml';
+// Google 웹 번역 위젯(te_lib)이 쓰는 공개 클라이언트 키(비밀 키 아님).
+// 레거시 translate_a/single?client=gtx 가 이그레스 IP 429 차단일 때 같은 Google 번역 백엔드를 배열 입력으로 부른다.
+const TR_PA_KEY = 'AIzaSyATBXajvzQLTDHEQbcpq0Ihe0vWDHmO520';
+const GTX_WALL_COOLDOWN_MS = 10 * 60 * 1000; // gtx 429/403 벽 감지 시 이 isolate에서 건너뛸 시간
+let gtxBlockedUntil = 0;
 
 const BASE_HOLDINGS = [
   {
@@ -440,49 +452,204 @@ async function fetchGoogleKO(meta, limit = 8) {
 
 /* ---------------- 번역 (무료) ---------------- */
 
+function cleanForTr(text) {
+  const clean = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return '';
+  return clean.length > 450 ? clean.slice(0, 447) + '...' : clean;
+}
+
+function cleanTrOut(s) {
+  return htmlUnescape(String(s || ''))
+    .replace(/[\u200b-\u200d\ufeff]/g, '')
+    .trim();
+}
+
+function budgetTake(budget) {
+  if (!budget) return true;
+  if (budget.left <= 0) return false;
+  budget.left -= 1;
+  return true;
+}
+
+function markGtxWall() {
+  gtxBlockedUntil = Date.now() + GTX_WALL_COOLDOWN_MS;
+}
+
 async function translateViaGtx(text) {
+  if (Date.now() < gtxBlockedUntil) return '';
   const url =
     'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ko&dt=t&q=' +
     encodeURIComponent(text);
-  const r = await fetchTimeout(url, { headers: { 'User-Agent': UA } }, 4000);
+  const r = await fetchTimeout(url, { headers: { 'User-Agent': UA } }, TR_TIMEOUT);
+  if (r.status === 429 || r.status === 403) {
+    markGtxWall();
+    return '';
+  }
   if (!r.ok) return '';
+  const ct = r.headers.get('content-type') || '';
+  if (!ct.includes('json')) {
+    markGtxWall();
+    return '';
+  }
   const j = await r.json();
   if (!Array.isArray(j) || !Array.isArray(j[0])) return '';
-  return htmlUnescape(j[0].map((seg) => (seg && seg[0]) || '').join('')).trim();
+  return cleanTrOut(j[0].map((seg) => (seg && seg[0]) || '').join(''));
+}
+
+/**
+ * gtx 묶음 번역: 제목들을 '\n'으로 이어 1회 요청으로 보내고,
+ * 응답의 줄 수가 입력 개수와 정확히 같을 때만 채택한다(다르면 null → 개별 폴백).
+ */
+async function translateViaGtxBatch(texts) {
+  if (Date.now() < gtxBlockedUntil) return null;
+  const joined = texts.join('\n');
+  const url =
+    'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ko&dt=t&q=' +
+    encodeURIComponent(joined);
+  const r = await fetchTimeout(url, { headers: { 'User-Agent': UA } }, TR_TIMEOUT);
+  if (r.status === 429 || r.status === 403) {
+    markGtxWall();
+    return null;
+  }
+  if (!r.ok) return null;
+  const ct = r.headers.get('content-type') || '';
+  if (!ct.includes('json')) {
+    markGtxWall();
+    return null;
+  }
+  const j = await r.json();
+  if (!Array.isArray(j) || !Array.isArray(j[0])) return null;
+  const text = cleanTrOut(j[0].map((seg) => (seg && seg[0]) || '').join(''));
+  const lines = text.split('\n').map((s) => s.trim());
+  if (lines.length !== texts.length) return null;
+  return lines;
+}
+
+/**
+ * Google 웹 번역 위젯(te_lib) 백엔드. 텍스트 배열을 그대로 보내 배열로 받아
+ * 순서·개수 짝맞춤이 구조적으로 보장된다(줄바꿈 구분자 파싱 불필요).
+ */
+async function translateViaTranslatePa(texts) {
+  const payload = texts.map((t) =>
+    t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  );
+  const r = await fetchTimeout(
+    TR_PA_URL,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json+protobuf',
+        'X-Goog-API-Key': TR_PA_KEY,
+        'User-Agent': UA,
+      },
+      body: JSON.stringify([[payload, 'en', 'ko'], 'te_lib']),
+    },
+    TR_TIMEOUT
+  );
+  if (!r.ok) return null;
+  let j = null;
+  try {
+    j = await r.json();
+  } catch (_) {
+    return null;
+  }
+  const arr = Array.isArray(j) && Array.isArray(j[0]) ? j[0] : null;
+  if (!arr || arr.length !== texts.length) return null;
+  return arr.map(cleanTrOut);
 }
 
 async function translateViaMyMemory(text) {
   const url =
     'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=en|ko';
-  const r = await fetchTimeout(url, { headers: { 'User-Agent': UA } }, 4000);
+  const r = await fetchTimeout(url, { headers: { 'User-Agent': UA } }, TR_TIMEOUT);
   if (!r.ok) return '';
   const j = await r.json();
   if (!j || j.quotaFinished) return '';
   const t = (j.responseData && j.responseData.translatedText) || '';
   if (/MYMEMORY WARNING/i.test(t)) return '';
-  return htmlUnescape(t).trim();
+  return cleanTrOut(t);
+}
+
+/** 묶음 번역용: 정리된 텍스트를 8~12건 · 최대 약 2,400자 단위의 청크로 나눈다 */
+function packTrChunks(items) {
+  const chunks = [];
+  let cur = [];
+  let curLen = 0;
+  for (const it of items) {
+    const add = it.text.length + (cur.length ? 1 : 0);
+    if (cur.length && (cur.length >= TR_BATCH_MAX_ITEMS || curLen + add > TR_BATCH_MAX_CHARS)) {
+      chunks.push(cur);
+      cur = [];
+      curLen = 0;
+    }
+    curLen += (cur.length ? 1 : 0) + it.text.length;
+    cur.push(it);
+  }
+  if (cur.length) chunks.push(cur);
+  return chunks;
+}
+
+/**
+ * 여러 텍스트를 묶음(배치)으로 한 번에 번역한다.
+ * - 청크마다 translate-pa(배열 입력·순서 보장) → gtx 묶음(줄 수 대조) 순으로 1회씩 시도
+ * - 응답이 비었거나 영문 원문 그대로인 항목은 ''로 남겨 호출부가 개별 폴백하게 한다
+ * - 외부 요청 1회당 budget({left}) 1을 소모(1회 요청으로 여러 건을 번역하므로 예산이 남는다)
+ */
+async function translateBatch(texts, budget = null) {
+  const out = new Array(texts.length).fill('');
+  const items = [];
+  texts.forEach((t, i) => {
+    const c = cleanForTr(t);
+    if (c) items.push({ idx: i, text: c });
+  });
+  if (!items.length) return out;
+  for (const chunk of packTrChunks(items)) {
+    const lines = chunk.map((x) => x.text);
+    let tr = null;
+    if (budgetTake(budget)) {
+      try {
+        tr = await translateViaTranslatePa(lines);
+      } catch (_) {
+        tr = null;
+      }
+    }
+    if (!tr && budgetTake(budget)) {
+      try {
+        tr = await translateViaGtxBatch(lines);
+      } catch (_) {
+        tr = null;
+      }
+    }
+    if (!tr) continue;
+    chunk.forEach((x, k) => {
+      const v = tr[k] || '';
+      if (!v) return;
+      if (v === lines[k] && /[A-Za-z]{4,}/.test(lines[k])) return;
+      out[x.idx] = v;
+    });
+  }
+  return out;
 }
 
 async function translateText(text, budget = null) {
-  const clean = String(text || '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!clean) return '';
-  const s = clean.length > 450 ? clean.slice(0, 447) + '...' : clean;
-  const take = () => {
-    if (!budget) return true;
-    if (budget.left <= 0) return false;
-    budget.left -= 1;
-    return true;
-  };
+  const s = cleanForTr(text);
+  if (!s) return '';
   try {
-    if (take()) {
+    if (budgetTake(budget)) {
       const g = await translateViaGtx(s);
       if (g) return g;
     }
   } catch (_) {}
   try {
-    if (take()) {
+    if (budgetTake(budget)) {
+      const p = await translateViaTranslatePa([s]);
+      if (p && p[0]) return p[0];
+    }
+  } catch (_) {}
+  try {
+    if (budgetTake(budget)) {
       const m = await translateViaMyMemory(s);
       if (m) return m;
     }
@@ -491,24 +658,29 @@ async function translateText(text, budget = null) {
 }
 
 /**
- * 여러 텍스트를 동시 concurrency건 안팎으로 병렬 번역한다.
- * - 무료 gtx/MyMemory(공유 이그레스 IP)의 429를 피하려고 제한된 동시성 풀로 처리
- *   (기존 4건씩 순차 청크 → 대기 시간이 청크 수만큼 쌓이던 것을 한 풀로 단축)
+ * 여러 텍스트를 묶음 번역으로 먼저 처리하고, 빠진 항목만 개별 translateText로 보완한다.
+ * - 8~12건 / ~2,400자 단위 청크 → 보통 30건이 3회 요청(이전: 건당 30회+)에 끝난다
  * - budget({left})을 넘기면 실행 전체 외부 subrequest 예산 안에서만 시도한다
  */
 async function translateMany(texts, max = 8, concurrency = TR_CONCURRENCY, budget = null) {
   const list = texts.slice(0, max);
-  const out = new Array(list.length).fill('');
-  if (!list.length) return out;
-  let next = 0;
-  const run = async () => {
-    while (next < list.length) {
-      const i = next++;
-      out[i] = await translateText(list[i], budget).catch(() => '');
-    }
-  };
-  const workers = Math.max(1, Math.min(concurrency, list.length));
-  await Promise.all(Array.from({ length: workers }, () => run()));
+  if (!list.length) return [];
+  const out = await translateBatch(list, budget).catch(() => new Array(list.length).fill(''));
+  const miss = [];
+  out.forEach((v, i) => {
+    if (!v && cleanForTr(list[i])) miss.push(i);
+  });
+  if (miss.length) {
+    let next = 0;
+    const run = async () => {
+      while (next < miss.length) {
+        const i = miss[next++];
+        out[i] = await translateText(list[i], budget).catch(() => '');
+      }
+    };
+    const workers = Math.max(1, Math.min(concurrency, miss.length));
+    await Promise.all(Array.from({ length: workers }, () => run()));
+  }
   return out;
 }
 
@@ -969,19 +1141,27 @@ async function handleArticle(env, url) {
   const wantTitle = !title_ko && /[A-Za-z]{4,}/.test(it.title);
   const wantSummary = !summary_ko && !!it.summary;
   if (wantTitle || wantSummary) {
-    // 제목·요약을 순차 대기하지 않고 동시에 번역 (동시 gtx 호출 2건)
-    const [tTitle, tSummary] = await Promise.all([
-      wantTitle ? translateText(it.title).catch(() => '') : Promise.resolve(''),
-      wantSummary ? translateText(it.summary).catch(() => '') : Promise.resolve(''),
-    ]);
-    if (tTitle) {
-      title_ko = tTitle;
-      changed = true;
-    }
-    if (tSummary) {
-      summary_ko = tSummary;
-      changed = true;
-    }
+    // 제목·요약을 묶음 번역 1회 요청으로 함께 번역 (실패 항목은 개별 폴백)
+    const jobs = [];
+    if (wantTitle) jobs.push({ key: 'title', text: it.title });
+    if (wantSummary) jobs.push({ key: 'summary', text: it.summary });
+    const tr = await translateMany(
+      jobs.map((j) => j.text),
+      jobs.length,
+      2,
+      null
+    ).catch(() => []);
+    jobs.forEach((j, i) => {
+      const v = tr[i] || '';
+      if (!v) return;
+      if (j.key === 'title') {
+        title_ko = v;
+        changed = true;
+      } else {
+        summary_ko = v;
+        changed = true;
+      }
+    });
   }
   if (changed) {
     it.title_ko = title_ko;
@@ -1206,16 +1386,24 @@ async function handleTranslate(req, env, url) {
   texts = texts.map((t) => String(t || '').slice(0, 450)).filter((t) => t.trim());
   if (!texts.length) return json({ error: 'texts가 필요해요' }, 400);
   texts = texts.slice(0, 5);
-  // 공유 이그레스 IP라 gtx/MyMemory가 간헐 429 → 최대 3회 재시도 (실패 시 6 subrequest/건)
-  const out = await Promise.all(
-    texts.map(async (t) => {
-      let v = '';
-      for (let k = 0; k < 3 && !v; k++) {
-        v = await translateText(t).catch(() => '');
-      }
-      return v;
-    })
-  );
+  // 최대 5건을 묶음 번역 1회로 처리하고, 빠진 항목만 최대 2회 재시도 (응답 형태는 기존과 동일)
+  const out = await translateMany(texts, texts.length, TR_CONCURRENCY, null);
+  for (let k = 0; k < 2; k++) {
+    const miss = [];
+    out.forEach((v, i) => {
+      if (!v) miss.push(i);
+    });
+    if (!miss.length) break;
+    const retry = await translateMany(
+      miss.map((i) => texts[i]),
+      miss.length,
+      2,
+      null
+    ).catch(() => []);
+    miss.forEach((i, j) => {
+      if (retry[j]) out[i] = retry[j];
+    });
+  }
   return json({ translations: out });
 }
 
