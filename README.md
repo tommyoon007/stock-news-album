@@ -33,6 +33,7 @@
 ## 데이터·수집
 
 - 뉴스 소스: Yahoo Finance RSS, Seeking Alpha RSS, Google News RSS(영문/한글) — 기존 미니앱 `app.py`와 동일한 무료 소스
+- Google News는 Cloudflare Workers 이그레스 IP에서 자동쿼리 차단(HTTP 503 "Sorry..." HTML)이 잦아 4초 타임아웃으로 짧게 끊고, 실패·차단 시 무료 Bing News RSS(영문/한국어 `mkt=ko-KR`)로 폴백합니다. Bing 링크는 `url=` 원문 기사 URL로 풀어 저장합니다.
 - 번역: 제목 8~12건 / 약 2,400자 단위로 묶어 1~3회 요청에 통째로 번역합니다(`translateMany` → `translateBatch`). 1순위는 Google 웹 번역 위젯 백엔드 `translate-pa/v1/translateHtml`(배열 입력·배열 출력으로 순서 보장), 실패 시 레거시 `gtx` 묶음(`\n` 결합 후 줄 수 대조), 그래도 빠진 항목만 개별 `translateText`(gtx → translate-pa → MyMemory)로 보완합니다. 1회 수집에서 최대 30건(1회 12건·2,400자 청크), Workers Free 외부 subrequest 50건/실행 한도를 넘지 않도록 실행 단위 번역 예산(`WEB_TR_BUDGET`·`CRON_TR_BUDGET`)을 둡니다.
 - 이미 `title_ko`가 있는 기사는 다시 번역하지 않고 KV에서 그대로 반환합니다. (15분 캐시가 신선하면 뉴스 수집 자체를 건너뜀)
 - 호재·악재·중립 배지: 기존 `app.py` 규칙(영어·한국어 가중치 + 부정어 반전) 이식

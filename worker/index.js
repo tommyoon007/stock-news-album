@@ -11,7 +11,7 @@
  *
  * 저장: Workers KV 바인딩 ALBUM (종목 목록·뉴스·번역 캐시)
  * 정기 수집: Cron Trigger — 20분마다 4개 종목씩 순환(종목당 약 3시간 주기)으로 최신 뉴스 누적
- * 데이터 출처: Google News RSS(영문/한글), Yahoo Finance RSS, Seeking Alpha RSS, Yahoo chart(종목명)
+ * 데이터 출처: Google News RSS(영문/한글) — 차단(503)·시간초과 시 Bing News RSS 폴백, Yahoo Finance RSS, Seeking Alpha RSS, Yahoo chart(종목명)
  * 번역: 묶음 번역(8~12건/요청) — Google 웹 번역 translate-pa(배열) → gtx 묶음(줄 수 대조)
  *       → 빠진 항목만 개별 폴백(gtx → translate-pa → MyMemory)
  * 유료 API·키 없음. 모든 시각 표시는 KST.
@@ -28,6 +28,8 @@ const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const NEWS_TTL = 900; // 15분
+const GN_TIMEOUT = 4000; // Google News 자동쿼리 차단(503 "Sorry...")은 5~9초 뒤에 오므로 짧게 끊고 Bing으로 폴백
+const BING_TIMEOUT = 6000;
 const CRON_MIN_AGE = 1800; // cron은 30분 지난 종목만 다시 수집
 const CRON_BATCH = 4; // cron 1회에 처리할 종목 수 (무료 외부 subrequest 한도 50 보수적 설계)
 const MAX_ITEMS = 60;
@@ -36,8 +38,8 @@ const TICKER_RE = /^[A-Z0-9.^=\-]{1,12}$/;
 // Workers Free: 외부 subrequest 50회/실행 (KV는 별도 한도 1000).
 // 번역은 묶음 1회 요청이 여러 건을 처리하므로 예산이 남는다(폴백 시에만 건당 소모).
 // 실행 단위 예산으로 외부 subrequest 50/실행 한도를 넘지 않게 막는다.
-const WEB_TR_BUDGET = 40; // /api/news · /api/tickers (RSS·radar 몫 4~6 제외)
-const CRON_TR_BUDGET = 30; // cron 1회(4종목)가 공유하는 번역 예산 (RSS 최대 16 + radar 1 제외)
+const WEB_TR_BUDGET = 40; // /api/news · /api/tickers (RSS·Bing 폴백·radar 몫 최대 7 제외)
+const CRON_TR_BUDGET = 24; // cron 1회(4종목)가 공유하는 번역 예산 (RSS 최대 12 + Bing 폴백 최대 8 + radar 1 = 21 제외)
 const MAX_TR_NEW = 30; // 1회 수집에서 새로 번역할 기사 상한
 const TR_CONCURRENCY = 5; // 개별 번역 폴백 동시 5건 안팎 (묶음 번역이 우선)
 // 묶음 번역: 제목 8~12건 / 약 2,400자 단위를 1~3회 요청에 통째로 번역
@@ -393,7 +395,7 @@ function parseRss(xml, opts) {
     const link = tagText(b, 'link');
     const pub = tagText(b, 'pubDate');
     if (!title || !link || !pub) continue;
-    let source = opts.source || tagText(b, 'source') || '';
+    let source = tagText(b, 'source') || tagText(b, 'News:Source') || opts.source || '';
     let t = title;
     if (source && t.endsWith(' - ' + source)) t = t.slice(0, -(source.length + 3)).trim();
     if (opts.skipSource && source && source.includes(opts.skipSource)) continue;
@@ -434,20 +436,98 @@ async function fetchSeekingAlpha(meta, limit = 8) {
   return parseRss(await r.text(), { limit, source: 'Seeking Alpha' });
 }
 
+/** Google News RSS 요청. 503 "Sorry..."(자동쿼리 차단) HTML이나 시간초과면 예외를 던진다. */
+async function fetchGoogleXml(url, label) {
+  const r = await fetchTimeout(
+    url,
+    { headers: { 'User-Agent': UA, 'Accept': 'application/rss+xml, application/xml;q=0.9, */*;q=0.8' } },
+    GN_TIMEOUT
+  );
+  if (!r.ok) throw new Error(label + ' HTTP ' + r.status);
+  const xml = await r.text();
+  if (!/<rss[\s>]/i.test(xml.slice(0, 400))) throw new Error(label + ' non-RSS response');
+  return xml;
+}
+
+/** Bing News RSS 링크(apiclick.aspx?...&url=)에서 원문 기사 URL을 꺼낸다. */
+function unbingLink(link) {
+  try {
+    const u = new URL(link);
+    if (/(^|\.)bing\.com$/i.test(u.hostname)) {
+      const raw = u.searchParams.get('url');
+      if (raw && /^https?:\/\//i.test(raw)) return raw;
+    }
+  } catch (_) {}
+  return link;
+}
+
+/** Bing News RSS (무료·키 없음) — Google News가 차단(503)·시간초과일 때 폴백 */
+async function fetchBingNews(query, limit, market) {
+  const ko = market === 'ko';
+  const url =
+    `https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss&count=${limit}` +
+    (ko ? '&mkt=ko-KR' : '');
+  const r = await fetchTimeout(
+    url,
+    {
+      headers: {
+        'User-Agent': UA,
+        'Accept': 'application/rss+xml, application/xml;q=0.9, */*;q=0.8',
+        'Accept-Language': ko ? 'ko-KR,ko;q=0.9' : 'en-US,en;q=0.9',
+      },
+    },
+    BING_TIMEOUT
+  );
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const xml = await r.text();
+  if (!/<rss[\s>]/i.test(xml.slice(0, 400))) throw new Error('non-RSS response');
+  const items = parseRss(xml, {
+    limit,
+    source: 'Bing News',
+    withSummary: !ko,
+    skipSource: ko ? '' : 'Yahoo Finance',
+  });
+  return items.map((it) => ({ ...it, link: unbingLink(it.link) }));
+}
+
 async function fetchGoogleUS(meta, limit = 10) {
   const q = meta.ticker === 'BTC' ? 'Bitcoin price OR ETF when:5d' : `"${meta.name}" OR ${meta.ticker} stock when:7d`;
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
-  const r = await fetchTimeout(url, { headers: { 'User-Agent': UA } }, 8000);
-  if (!r.ok) throw new Error('gn HTTP ' + r.status);
-  return parseRss(await r.text(), { limit, skipSource: 'Yahoo Finance' });
+  try {
+    const xml = await fetchGoogleXml(url, 'gn');
+    return parseRss(xml, { limit, skipSource: 'Yahoo Finance' });
+  } catch (e) {
+    // Google News는 Cloudflare 이그레스 IP에서 503 "Sorry..."(자동쿼리 차단)·시간초과가 잦다
+    // (헤더·간격과 무관한 IP 평판 차단) → 무료 Bing News RSS로 폴백한다.
+    const gMsg = String((e && e.message) || e);
+    const bq = meta.ticker === 'BTC' ? 'Bitcoin price ETF' : `${meta.name} ${meta.ticker} stock`;
+    try {
+      const items = await fetchBingNews(bq, limit, 'en');
+      if (!items.length) throw new Error('empty feed');
+      return items;
+    } catch (be) {
+      throw new Error(`${gMsg} / bing ${String((be && be.message) || be)}`);
+    }
+  }
 }
 
 async function fetchGoogleKO(meta, limit = 8) {
   const q = meta.ko_q || `${meta.ko} OR ${meta.ticker} 주가`;
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=ko&gl=KR&ceid=KR:ko`;
-  const r = await fetchTimeout(url, { headers: { 'User-Agent': UA } }, 8000);
-  if (!r.ok) throw new Error('gn-ko HTTP ' + r.status);
-  return parseRss(await r.text(), { limit });
+  try {
+    const xml = await fetchGoogleXml(url, 'gn-ko');
+    return parseRss(xml, { limit });
+  } catch (e) {
+    const gMsg = String((e && e.message) || e);
+    const bq = q.replace(/\s+OR\s+/gi, ' ').trim();
+    try {
+      const items = await fetchBingNews(bq, limit, 'ko');
+      if (!items.length) throw new Error('empty feed');
+      return items;
+    } catch (be) {
+      throw new Error(`${gMsg} / bing ${String((be && be.message) || be)}`);
+    }
+  }
 }
 
 /* ---------------- 번역 (무료) ---------------- */
